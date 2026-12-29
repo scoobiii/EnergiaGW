@@ -4,11 +4,14 @@ import android.annotation.SuppressLint
 import android.content.Intent
 import android.graphics.Bitmap
 import android.net.Uri
+import android.provider.OpenableColumns
 import android.webkit.WebChromeClient
 import android.webkit.WebResourceError
 import android.webkit.WebResourceRequest
 import android.webkit.WebView
 import android.webkit.WebViewClient
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.horizontalScroll
@@ -27,7 +30,10 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Bolt
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.CloudOff
+import androidx.compose.material.icons.filled.Download
+import androidx.compose.material.icons.filled.FileUpload
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Layers
 import androidx.compose.material.icons.filled.OpenInBrowser
@@ -39,6 +45,7 @@ import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -59,14 +66,13 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import com.example.dashboard.DashboardUiState
 import com.example.energy_data_br.data.EnergyCatalog
-import org.json.JSONArray
-import org.json.JSONObject
+import com.example.energy_data_br.data.GeoJsonTools
 
 /**
  * Integração nativa MapLibre GL JS (MVT/PBF) sem iframe:
  *  1) OpenInfraMap  -> tiles vetoriais https://openinframap.org/tiles/{z}/{x}/{y}.pbf (ODbL 1.0)
- *  2) Energy Data BR -> terminais e linhas de referência pública (GeoPackage oficial pendente)
- *  3) Planejamento MEx -> camada reservada e vazia até existir GeoJSON/GeoPackage real
+ *  2) Energy Data BR -> terminais e linhas de referência pública (exportável em GeoJSON)
+ *  3) Planejamento MEx -> vazia até o usuário importar um arquivo GeoJSON real via SAF (sem permissão ampla)
  */
 @SuppressLint("SetJavaScriptEnabled")
 @Composable
@@ -75,6 +81,10 @@ fun MapLibreThreeLayerView(
     onToggleOpenInfraMap: () -> Unit,
     onToggleEnergyDataBr: () -> Unit,
     onToggleMexPlanning: () -> Unit,
+    onImportMexGeoJson: (fileName: String, rawBytes: ByteArray) -> Unit,
+    onClearMexLayer: () -> Unit,
+    onBuildExportGeoJson: () -> String,
+    onNotify: (String) -> Unit,
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
@@ -82,14 +92,46 @@ fun MapLibreThreeLayerView(
     var hasError by remember { mutableStateOf(false) }
     var reloadNonce by remember { mutableIntStateOf(0) }
 
-    val energyGeoJson = remember(state.hubs, state.segments) {
-        buildEnergyDataBrGeoJson(state)
+    val importLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        if (uri == null) return@rememberLauncherForActivityResult
+        runCatching {
+            val fileName = queryDisplayName(context, uri) ?: "planejamento_mex.geojson"
+            val bytes = context.contentResolver.openInputStream(uri)?.use { it.readBytes() }
+                ?: throw IllegalStateException("Não foi possível ler o arquivo.")
+            onImportMexGeoJson(fileName, bytes)
+        }.onFailure { err ->
+            onNotify("Falha ao abrir arquivo: ${err.localizedMessage ?: err.javaClass.simpleName}")
+        }
     }
 
-    val htmlPayload = remember(energyGeoJson) {
+    val exportLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.CreateDocument("application/geo+json")
+    ) { uri ->
+        if (uri == null) return@rememberLauncherForActivityResult
+        runCatching {
+            val payload = onBuildExportGeoJson().toByteArray(Charsets.UTF_8)
+            context.contentResolver.openOutputStream(uri)?.use { it.write(payload) }
+                ?: throw IllegalStateException("Não foi possível gravar o arquivo.")
+            onNotify("GeoJSON exportado (${payload.size} B · SHA-256 ${GeoJsonTools.sha256Hex(payload).take(8)}…).")
+        }.onFailure { err ->
+            onNotify("Falha ao exportar GeoJSON: ${err.localizedMessage ?: err.javaClass.simpleName}")
+        }
+    }
+
+    val energyGeoJson = remember(state.hubs, state.segments) {
+        GeoJsonTools.buildEnergyDataBrGeoJson(state.hubs, state.segments)
+    }
+    val mexGeoJson = remember(state.importedMexLayer) {
+        state.importedMexLayer?.rawGeoJson ?: """{"type":"FeatureCollection","features":[]}"""
+    }
+
+    val htmlPayload = remember(energyGeoJson, mexGeoJson) {
         buildMapLibreHtml(
             oimTilesUrl = EnergyCatalog.OPENINFRAMAP_VECTOR_TILE_ENDPOINT,
             energyDataGeoJson = energyGeoJson,
+            mexDataGeoJson = mexGeoJson,
             initialShowOim = state.mlShowOpenInfraMap,
             initialShowDataBr = state.mlShowEnergyDataBr,
             initialShowMex = state.mlShowMexPlanning
@@ -100,7 +142,7 @@ fun MapLibreThreeLayerView(
         modifier = modifier.fillMaxWidth(),
         verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
-        // 3 independent layer controls matching the requested architecture
+        // 3 independent layer controls + SAF import/export
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -112,29 +154,39 @@ fun MapLibreThreeLayerView(
                 selected = state.mlShowOpenInfraMap,
                 onClick = onToggleOpenInfraMap,
                 label = { Text("OpenInfraMap") },
-                leadingIcon = {
-                    Icon(Icons.Filled.Bolt, contentDescription = null, modifier = Modifier.size(16.dp))
-                },
+                leadingIcon = { Icon(Icons.Filled.Bolt, contentDescription = null, modifier = Modifier.size(16.dp)) },
                 modifier = Modifier.testTag("ml_toggle_oim")
             )
             FilterChip(
                 selected = state.mlShowEnergyDataBr,
                 onClick = onToggleEnergyDataBr,
                 label = { Text("Energy Data BR") },
-                leadingIcon = {
-                    Icon(Icons.Filled.Route, contentDescription = null, modifier = Modifier.size(16.dp))
-                },
+                leadingIcon = { Icon(Icons.Filled.Route, contentDescription = null, modifier = Modifier.size(16.dp)) },
                 modifier = Modifier.testTag("ml_toggle_energy_data_br")
             )
             FilterChip(
                 selected = state.mlShowMexPlanning,
                 onClick = onToggleMexPlanning,
                 label = { Text("Planejamento MEx") },
-                leadingIcon = {
-                    Icon(Icons.Filled.Timeline, contentDescription = null, modifier = Modifier.size(16.dp))
-                },
+                leadingIcon = { Icon(Icons.Filled.Timeline, contentDescription = null, modifier = Modifier.size(16.dp)) },
                 modifier = Modifier.testTag("ml_toggle_mex")
             )
+            OutlinedButton(
+                onClick = { importLauncher.launch(arrayOf("application/geo+json", "application/json", "*/*")) },
+                modifier = Modifier.testTag("ml_import_mex_geojson")
+            ) {
+                Icon(Icons.Filled.FileUpload, contentDescription = null, modifier = Modifier.size(16.dp))
+                Spacer(modifier = Modifier.width(6.dp))
+                Text("Importar GeoJSON")
+            }
+            OutlinedButton(
+                onClick = { exportLauncher.launch("energy_data_br_ref.geojson") },
+                modifier = Modifier.testTag("ml_export_geojson")
+            ) {
+                Icon(Icons.Filled.Download, contentDescription = null, modifier = Modifier.size(16.dp))
+                Spacer(modifier = Modifier.width(6.dp))
+                Text("Exportar")
+            }
             OutlinedButton(
                 onClick = {
                     val intent = Intent(
@@ -151,30 +203,56 @@ fun MapLibreThreeLayerView(
             }
         }
 
-        // Honest banner when Planejamento MEx is enabled with no real file loaded
+        // Honest banner for Planejamento MEx layer state
         AnimatedVisibility(visible = state.mlShowMexPlanning) {
+            val imported = state.importedMexLayer
             Surface(
                 modifier = Modifier.fillMaxWidth(),
                 shape = RoundedCornerShape(12.dp),
-                color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.55f),
-                border = BorderStroke(1.dp, MaterialTheme.colorScheme.secondary.copy(alpha = 0.4f))
+                color = if (imported != null) {
+                    MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.6f)
+                } else {
+                    MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.55f)
+                },
+                border = BorderStroke(
+                    1.dp,
+                    if (imported != null) MaterialTheme.colorScheme.primary.copy(alpha = 0.4f)
+                    else MaterialTheme.colorScheme.secondary.copy(alpha = 0.4f)
+                )
             ) {
                 Row(
-                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                    modifier = Modifier.padding(start = 12.dp, top = 6.dp, bottom = 6.dp, end = 4.dp),
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Icon(
                         imageVector = Icons.Filled.Info,
                         contentDescription = null,
-                        tint = MaterialTheme.colorScheme.secondary,
+                        tint = if (imported != null) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.secondary,
                         modifier = Modifier.size(18.dp)
                     )
                     Text(
-                        text = "Planejamento MEx: nenhum GeoJSON/GeoPackage de novos corredores carregado. Nenhuma rota foi inventada.",
+                        text = if (imported != null) {
+                            "${imported.fileName} · ${imported.featureCount} feição(ões) (${imported.geometryTypes}) · SHA-256 ${imported.sha256.take(8)}…"
+                        } else {
+                            "Planejamento MEx: sem GeoJSON carregado. Use Importar GeoJSON para sobrepor dados reais."
+                        },
                         style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSecondaryContainer
+                        color = MaterialTheme.colorScheme.onSurface,
+                        modifier = Modifier.weight(1f)
                     )
+                    if (imported != null) {
+                        IconButton(
+                            onClick = onClearMexLayer,
+                            modifier = Modifier.testTag("ml_clear_mex_layer")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Filled.Close,
+                                contentDescription = "Remover camada MEx importada",
+                                modifier = Modifier.size(18.dp)
+                            )
+                        }
+                    }
                 }
             }
         }
@@ -188,6 +266,7 @@ fun MapLibreThreeLayerView(
             border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
         ) {
             Box(modifier = Modifier.fillMaxSize()) {
+                val payloadKey = "$reloadNonce|${state.importedMexLayer?.sha256.orEmpty()}"
                 AndroidView(
                     modifier = Modifier.fillMaxSize(),
                     factory = { ctx ->
@@ -218,7 +297,7 @@ fun MapLibreThreeLayerView(
                                     }
                                 }
                             }
-                            tag = reloadNonce
+                            tag = payloadKey
                             loadDataWithBaseURL(
                                 "https://openinframap.org/",
                                 htmlPayload,
@@ -229,8 +308,8 @@ fun MapLibreThreeLayerView(
                         }
                     },
                     update = { webView ->
-                        if (webView.tag != reloadNonce) {
-                            webView.tag = reloadNonce
+                        if (webView.tag != payloadKey) {
+                            webView.tag = payloadKey
                             webView.loadDataWithBaseURL(
                                 "https://openinframap.org/",
                                 htmlPayload,
@@ -334,60 +413,18 @@ fun MapLibreThreeLayerView(
     }
 }
 
-private fun buildEnergyDataBrGeoJson(state: DashboardUiState): String {
-    val features = JSONArray()
-    val hubsById = state.hubs.associateBy { it.id }
-
-    // Terminal reference points
-    state.hubs.forEach { hub ->
-        val geometry = JSONObject()
-            .put("type", "Point")
-            .put("coordinates", JSONArray().put(hub.coordinate.lon).put(hub.coordinate.lat))
-        val props = JSONObject()
-            .put("kind", "hub")
-            .put("name", "${hub.name} (${hub.state})")
-            .put("role", hub.hubType.labelPt)
-            .put("provenance", "Coordenada municipal aproximada · GeoPackage oficial pendente")
-        features.put(
-            JSONObject()
-                .put("type", "Feature")
-                .put("geometry", geometry)
-                .put("properties", props)
-        )
-    }
-
-    // Schematic reference connections between terminals
-    state.segments.forEach { seg ->
-        val o = hubsById[seg.originHubId] ?: return@forEach
-        val d = hubsById[seg.destinationHubId] ?: return@forEach
-        val coords = JSONArray()
-            .put(JSONArray().put(o.coordinate.lon).put(o.coordinate.lat))
-            .put(JSONArray().put(d.coordinate.lon).put(d.coordinate.lat))
-        val geometry = JSONObject()
-            .put("type", "LineString")
-            .put("coordinates", coords)
-        val props = JSONObject()
-            .put("kind", "segment")
-            .put("name", seg.name)
-            .put("length", seg.lengthLabel)
-            .put("status", seg.status.labelPt)
-        features.put(
-            JSONObject()
-                .put("type", "Feature")
-                .put("geometry", geometry)
-                .put("properties", props)
-        )
-    }
-
-    return JSONObject()
-        .put("type", "FeatureCollection")
-        .put("features", features)
-        .toString()
+private fun queryDisplayName(context: android.content.Context, uri: Uri): String? {
+    return runCatching {
+        context.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { c ->
+            if (c.moveToFirst()) c.getString(0) else null
+        }
+    }.getOrNull()
 }
 
 private fun buildMapLibreHtml(
     oimTilesUrl: String,
     energyDataGeoJson: String,
+    mexDataGeoJson: String,
     initialShowOim: Boolean,
     initialShowDataBr: Boolean,
     initialShowMex: Boolean
@@ -415,7 +452,7 @@ private fun buildMapLibreHtml(
   <div id="statusBadge" class="badge">Carregando tiles OpenInfraMap (.pbf)…</div>
   <script>
     const energyData = $energyDataGeoJson;
-    const emptyMex = { type: 'FeatureCollection', features: [] };
+    const mexData = $mexDataGeoJson;
     const statusBadge = document.getElementById('statusBadge');
 
     const map = new maplibregl.Map({
@@ -443,7 +480,6 @@ private fun buildMapLibreHtml(
     map.addControl(new maplibregl.NavigationControl({ showCompass: false }), 'top-right');
 
     map.on('load', () => {
-      // 1) OpenInfraMap vector tiles (MVT/PBF)
       map.addSource('openinframap', {
         type: 'vector',
         tiles: ['$oimTilesUrl'],
@@ -478,7 +514,6 @@ private fun buildMapLibreHtml(
         paint: { 'line-color': '#A78BFA', 'line-width': 1.8, 'line-opacity': 0.85, 'line-dasharray': [2, 1.5] }
       });
 
-      // 2) Energy Data BR reference overlay (GeoPackage pending)
       map.addSource('energy-data-br', { type: 'geojson', data: energyData });
 
       map.addLayer({
@@ -487,11 +522,7 @@ private fun buildMapLibreHtml(
         source: 'energy-data-br',
         filter: ['==', ['get', 'kind'], 'segment'],
         layout: { visibility: '$dbVis' },
-        paint: {
-          'line-color': '#F4B24A',
-          'line-width': 3.2,
-          'line-dasharray': [2, 1.5]
-        }
+        paint: { 'line-color': '#F4B24A', 'line-width': 3.2, 'line-dasharray': [2, 1.5] }
       });
 
       map.addLayer({
@@ -508,14 +539,24 @@ private fun buildMapLibreHtml(
         }
       });
 
-      // 3) Planejamento MEx (empty until official GeoJSON/GeoPackage is imported)
-      map.addSource('mex-planning', { type: 'geojson', data: emptyMex });
+      map.addSource('mex-planning', { type: 'geojson', data: mexData });
+
       map.addLayer({
-        id: 'mex-corridors',
+        id: 'mex-corridors-line',
         type: 'line',
         source: 'mex-planning',
+        filter: ['in', ['geometry-type'], ['literal', ['LineString', 'MultiLineString', 'Polygon', 'MultiPolygon']]],
         layout: { visibility: '$mexVis' },
-        paint: { 'line-color': '#C084FC', 'line-width': 3.0, 'line-dasharray': [3, 2] }
+        paint: { 'line-color': '#C084FC', 'line-width': 3.2, 'line-dasharray': [3, 2] }
+      });
+
+      map.addLayer({
+        id: 'mex-corridors-point',
+        type: 'circle',
+        source: 'mex-planning',
+        filter: ['in', ['geometry-type'], ['literal', ['Point', 'MultiPoint']]],
+        layout: { visibility: '$mexVis' },
+        paint: { 'circle-radius': 6, 'circle-color': '#C084FC', 'circle-stroke-width': 1.5, 'circle-stroke-color': '#0B1211' }
       });
 
       map.on('click', 'edbr-hubs', (e) => {
@@ -532,10 +573,7 @@ private fun buildMapLibreHtml(
         wrap.appendChild(titleEl);
         wrap.appendChild(roleEl);
         wrap.appendChild(provEl);
-        new maplibregl.Popup()
-          .setLngLat(e.lngLat)
-          .setDOMContent(wrap)
-          .addTo(map);
+        new maplibregl.Popup().setLngLat(e.lngLat).setDOMContent(wrap).addTo(map);
       });
 
       statusBadge.textContent = 'MapLibre ativo · 3 camadas independentes';
@@ -556,7 +594,8 @@ private fun buildMapLibreHtml(
       setVis('oim-other-pipeline', showOim);
       setVis('edbr-segments', showDb);
       setVis('edbr-hubs', showDb);
-      setVis('mex-corridors', showMex);
+      setVis('mex-corridors-line', showMex);
+      setVis('mex-corridors-point', showMex);
     };
   </script>
 </body>

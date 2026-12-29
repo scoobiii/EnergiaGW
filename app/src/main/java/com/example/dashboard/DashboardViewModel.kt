@@ -4,6 +4,9 @@ import android.app.Application
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.energy_data_br.data.EnergyCatalog
+import com.example.energy_data_br.data.GeoJsonParseResult
+import com.example.energy_data_br.data.GeoJsonTools
+import com.example.energy_data_br.data.ImportedGeoJsonLayer
 import com.example.energy_data_br.local.EnergyDatabase
 import com.example.energy_data_br.model.EnergySourceItem
 import com.example.energy_data_br.model.IntegrationChecklistItem
@@ -47,6 +50,7 @@ data class DashboardUiState(
     val mlShowOpenInfraMap: Boolean = true,
     val mlShowEnergyDataBr: Boolean = true,
     val mlShowMexPlanning: Boolean = false,
+    val importedMexLayer: ImportedGeoJsonLayer? = null,
     val selectedHubId: String = "ribeirao_preto",
     val selectedOimLayer: OimLayer = OimLayer.OIL_GAS,
     val runningCheckIds: Set<String> = emptySet(),
@@ -87,10 +91,16 @@ data class DashboardUiState(
         get() = energySources.find { it.id == selectedSourceId }
 }
 
-class DashboardViewModel(application: Application) : AndroidViewModel(application) {
+class DashboardViewModel(
+    application: Application,
+    private val repository: EnergyDataRepository
+) : AndroidViewModel(application) {
 
-    private val repository = EnergyDataRepository(
-        verificationDao = EnergyDatabase.getInstance(application).verificationDao()
+    constructor(application: Application) : this(
+        application = application,
+        repository = EnergyDataRepository(
+            verificationDao = EnergyDatabase.getInstance(application).verificationDao()
+        )
     )
 
     private val _localState = MutableStateFlow(DashboardUiState())
@@ -142,6 +152,44 @@ class DashboardViewModel(application: Application) : AndroidViewModel(applicatio
 
     fun toggleMlMexPlanning() {
         _localState.update { it.copy(mlShowMexPlanning = !it.mlShowMexPlanning) }
+    }
+
+    fun importMexGeoJson(fileName: String, rawBytes: ByteArray) {
+        when (val parsed = GeoJsonTools.parseAndValidate(fileName, rawBytes)) {
+            is GeoJsonParseResult.Valid -> {
+                _localState.update {
+                    it.copy(
+                        importedMexLayer = parsed.layer,
+                        mlShowMexPlanning = true,
+                        mapMode = MapMode.MAPLIBRE_3_LAYERS,
+                        statusBannerMessage = "Camada MEx carregada: ${parsed.layer.featureCount} feição(ões) · ${parsed.layer.sha256.take(8)}…"
+                    )
+                }
+            }
+            is GeoJsonParseResult.Invalid -> {
+                _localState.update {
+                    it.copy(statusBannerMessage = "GeoJSON rejeitado: ${parsed.reason}")
+                }
+            }
+        }
+    }
+
+    fun clearImportedMexLayer() {
+        _localState.update {
+            it.copy(
+                importedMexLayer = null,
+                statusBannerMessage = "Camada Planejamento MEx removida da sessão."
+            )
+        }
+    }
+
+    fun buildExportGeoJson(): String {
+        val s = _localState.value
+        return GeoJsonTools.buildEnergyDataBrGeoJson(s.hubs, s.segments)
+    }
+
+    fun notifyMessage(message: String) {
+        _localState.update { it.copy(statusBannerMessage = message) }
     }
 
     fun selectHub(hubId: String) {

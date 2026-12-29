@@ -100,6 +100,10 @@ fun InfraMapScreen(
     onToggleMlOpenInfraMap: () -> Unit,
     onToggleMlEnergyDataBr: () -> Unit,
     onToggleMlMexPlanning: () -> Unit,
+    onImportMexGeoJson: (String, ByteArray) -> Unit,
+    onClearMexLayer: () -> Unit,
+    onBuildExportGeoJson: () -> String,
+    onNotify: (String) -> Unit,
     onSelectHub: (String) -> Unit,
     onSelectOimLayer: (OimLayer) -> Unit,
     modifier: Modifier = Modifier
@@ -148,6 +152,10 @@ fun InfraMapScreen(
                 onToggleOpenInfraMap = onToggleMlOpenInfraMap,
                 onToggleEnergyDataBr = onToggleMlEnergyDataBr,
                 onToggleMexPlanning = onToggleMlMexPlanning,
+                onImportMexGeoJson = onImportMexGeoJson,
+                onClearMexLayer = onClearMexLayer,
+                onBuildExportGeoJson = onBuildExportGeoJson,
+                onNotify = onNotify,
                 modifier = Modifier.weight(1f)
             )
             MapMode.SCHEMATIC -> SchematicBrazilMapView(

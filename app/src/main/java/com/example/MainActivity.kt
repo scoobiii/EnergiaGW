@@ -7,7 +7,9 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.viewModels
 import androidx.compose.animation.Crossfade
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -23,10 +25,13 @@ import androidx.compose.material.icons.filled.Map
 import androidx.compose.material.icons.filled.Storage
 import androidx.compose.material.icons.outlined.AccountTree
 import androidx.compose.material.icons.outlined.Dashboard
+import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.Map
 import androidx.compose.material.icons.outlined.Storage
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
@@ -36,12 +41,15 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
@@ -92,6 +100,7 @@ private val navDestinations = listOf(
 private fun MatrizBrApp(viewModel: DashboardViewModel) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val snackbarHostState = remember { SnackbarHostState() }
+    var showAboutDialog by remember { mutableStateOf(false) }
 
     LaunchedEffect(state.statusBannerMessage) {
         val message = state.statusBannerMessage ?: return@LaunchedEffect
@@ -103,6 +112,54 @@ private fun MatrizBrApp(viewModel: DashboardViewModel) {
         BackHandler {
             viewModel.selectTab(DashboardTab.OVERVIEW)
         }
+    }
+
+    if (showAboutDialog) {
+        AlertDialog(
+            onDismissRequest = { showAboutDialog = false },
+            title = { Text("Sobre & Privacidade") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        text = "Matriz BR v1.0 · Visualizador da matriz energética e auditoria cartográfica.",
+                        style = MaterialTheme.typography.titleSmall
+                    )
+                    Text(
+                        text = "Privacidade: nenhum dado pessoal, localização GPS ou login é coletado. Apenas os arquivos .geojson escolhidos explicitamente via seletor do Android são lidos.",
+                        style = MaterialTheme.typography.bodySmall
+                    )
+                    Text(
+                        text = "Fontes e licença: EPE · BEN 2025 (ano-base 2024); OpenStreetMap / Overpass / OpenInfraMap sob ODbL 1.0 © OpenStreetMap contributors (descoberta colaborativa, não oficial).",
+                        style = MaterialTheme.typography.bodySmall
+                    )
+                    Text(
+                        text = "Cache local: auditorias Overpass ficam somente neste dispositivo em banco Room.",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            },
+            dismissButton = {
+                if (state.verificationHistory.isNotEmpty()) {
+                    TextButton(
+                        onClick = {
+                            viewModel.clearVerificationCache()
+                            showAboutDialog = false
+                        }
+                    ) {
+                        Text("Limpar cache")
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = { showAboutDialog = false },
+                    modifier = Modifier.testTag("about_dialog_close_btn")
+                ) {
+                    Text("Fechar")
+                }
+            }
+        )
     }
 
     BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
@@ -124,6 +181,17 @@ private fun MatrizBrApp(viewModel: DashboardViewModel) {
                             },
                             style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold)
                         )
+                    },
+                    actions = {
+                        IconButton(
+                            onClick = { showAboutDialog = true },
+                            modifier = Modifier.testTag("about_privacy_btn")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Outlined.Info,
+                                contentDescription = "Sobre e política de privacidade"
+                            )
+                        }
                     },
                     colors = TopAppBarDefaults.topAppBarColors(
                         containerColor = MaterialTheme.colorScheme.background,
@@ -206,6 +274,10 @@ private fun MatrizBrApp(viewModel: DashboardViewModel) {
                             onToggleMlOpenInfraMap = viewModel::toggleMlOpenInfraMap,
                             onToggleMlEnergyDataBr = viewModel::toggleMlEnergyDataBr,
                             onToggleMlMexPlanning = viewModel::toggleMlMexPlanning,
+                            onImportMexGeoJson = viewModel::importMexGeoJson,
+                            onClearMexLayer = viewModel::clearImportedMexLayer,
+                            onBuildExportGeoJson = viewModel::buildExportGeoJson,
+                            onNotify = viewModel::notifyMessage,
                             onSelectHub = viewModel::selectHub,
                             onSelectOimLayer = viewModel::selectOimLayer
                         )
