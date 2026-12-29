@@ -30,9 +30,7 @@ class EnergyDataRepository(
         return result
     }
 
-    suspend fun clearHistory() {
-        verificationDao.clearAll()
-    }
+    suspend fun clearHistory() = verificationDao.clearAll()
 
     private fun VerificationEntity.toDomain(): VerificationSnapshot = VerificationSnapshot(
         id = id,

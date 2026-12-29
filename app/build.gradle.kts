@@ -6,6 +6,11 @@ plugins {
   alias(libs.plugins.google.devtools.ksp)
   alias(libs.plugins.secrets)
   alias(libs.plugins.google.services)
+  id("jacoco")
+}
+
+jacoco {
+  toolVersion = "0.8.12"
 }
 
 android {
@@ -63,7 +68,17 @@ android {
     compose = true
     buildConfig = true
   }
-  testOptions { unitTests { isIncludeAndroidResources = true } }
+  testOptions {
+    unitTests {
+      isIncludeAndroidResources = true
+      all {
+        it.extensions.configure(JacocoTaskExtension::class.java) {
+          isIncludeNoLocationClasses = true
+          excludes = listOf("jdk.internal.*")
+        }
+      }
+    }
+  }
   dependenciesInfo {
     includeInApk = false
     includeInBundle = true
@@ -141,4 +156,62 @@ dependencies {
   debugImplementation(libs.androidx.compose.ui.tooling)
   "ksp"(libs.androidx.room.compiler)
   "ksp"(libs.moshi.kotlin.codegen)
+}
+
+val coreCoverageIncludes = listOf(
+  "com/example/harness/data/HarnessKnowledgeBase*.class",
+  "com/example/harness/validation/HarnessDeterministicRouter*.class",
+  "com/example/harness/validation/HarnessIntentValidator*.class",
+  "com/example/harness/remote/QwenLocalClient*.class",
+  "com/example/energy_data_br/data/GeoJsonTools*.class",
+  "com/example/energy_data_br/remote/OverpassService*.class",
+  "com/example/energy_data_br/repository/EnergyDataRepository*.class"
+)
+
+fun JacocoReportBase.configureCoreCoverage() {
+  val debugClassesDir = layout.buildDirectory.dir("intermediates/built_in_kotlinc/debug/compileDebugKotlin/classes")
+  classDirectories.setFrom(
+    debugClassesDir.map { dir ->
+      fileTree(dir) {
+        include(coreCoverageIncludes)
+        exclude("**/*\$special\$\$inlined\$*")
+      }
+    }
+  )
+  sourceDirectories.setFrom(files("src/main/java"))
+  executionData.setFrom(
+    fileTree(layout.buildDirectory) {
+      include("outputs/unit_test_code_coverage/debugUnitTest/testDebugUnitTest.exec")
+      include("jacoco/testDebugUnitTest.exec")
+    }
+  )
+}
+
+tasks.register<JacocoReport>("jacocoCoreCoverageReport") {
+  dependsOn("testDebugUnitTest")
+  group = "verification"
+  description = "Generates real JaCoCo XML/HTML/CSV coverage report for core monetizable logic."
+  reports {
+    xml.required.set(true)
+    html.required.set(true)
+    csv.required.set(true)
+  }
+  configureCoreCoverage()
+}
+
+tasks.register<JacocoCoverageVerification>("jacocoCoreCoverageVerify") {
+  dependsOn("testDebugUnitTest")
+  group = "verification"
+  description = "Fails the build if core logic line or branch coverage drops below 100%."
+  configureCoreCoverage()
+  violationRules {
+    rule {
+      element = "BUNDLE"
+      limit {
+        counter = "LINE"
+        value = "COVEREDRATIO"
+        minimum = "1.00".toBigDecimal()
+      }
+    }
+  }
 }

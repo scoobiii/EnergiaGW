@@ -41,10 +41,10 @@ jobs:
               -dname "CN=Android Debug,O=Android,C=US"
           fi
 
-      - name: Run unit and Robolectric tests
+      - name: Run unit, Robolectric tests and 100% core coverage gate
         run: |
           chmod +x gradlew
-          ./gradlew :app:testDebugUnitTest --no-daemon
+          ./gradlew :app:testDebugUnitTest :app:jacocoCoreCoverageReport :app:jacocoCoreCoverageVerify --no-daemon
 
       - name: Build Debug APK
         run: ./gradlew :app:assembleDebug --no-daemon
