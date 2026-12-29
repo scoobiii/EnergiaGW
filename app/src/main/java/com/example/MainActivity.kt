@@ -22,6 +22,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AccountTree
 import androidx.compose.material.icons.filled.Dashboard
 import androidx.compose.material.icons.filled.Map
+import androidx.compose.material.icons.filled.Memory
 import androidx.compose.material.icons.filled.Storage
 import androidx.compose.material.icons.outlined.AccountTree
 import androidx.compose.material.icons.outlined.Dashboard
@@ -30,6 +31,7 @@ import androidx.compose.material.icons.outlined.Map
 import androidx.compose.material.icons.outlined.Storage
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -63,6 +65,7 @@ import com.example.dashboard.ui.screens.ArchitectureScreen
 import com.example.dashboard.ui.screens.InfraMapScreen
 import com.example.dashboard.ui.screens.OverviewScreen
 import com.example.dashboard.ui.screens.PipelinesDataScreen
+import com.example.harness.ui.HarnessAssistantSheet
 import com.example.ui.theme.MatrizBrTheme
 
 class MainActivity : ComponentActivity() {
@@ -162,6 +165,19 @@ private fun MatrizBrApp(viewModel: DashboardViewModel) {
         )
     }
 
+    if (state.showHarnessSheet) {
+        HarnessAssistantSheet(
+            endpoint = state.harnessEndpoint,
+            serverStatus = state.qwenServerStatus,
+            isQuerying = state.isHarnessQuerying,
+            messages = state.harnessMessages,
+            onDismiss = viewModel::closeHarnessSheet,
+            onEndpointChange = viewModel::updateHarnessEndpoint,
+            onCheckConnection = viewModel::checkQwenServer,
+            onSubmitPrompt = viewModel::submitHarnessPrompt
+        )
+    }
+
     BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
         val useRail = maxWidth >= 600.dp
 
@@ -169,6 +185,19 @@ private fun MatrizBrApp(viewModel: DashboardViewModel) {
             modifier = Modifier.fillMaxSize(),
             contentWindowInsets = WindowInsets.safeDrawing,
             snackbarHost = { SnackbarHost(hostState = snackbarHostState) },
+            floatingActionButton = {
+                FloatingActionButton(
+                    onClick = viewModel::openHarnessSheet,
+                    containerColor = MaterialTheme.colorScheme.primaryContainer,
+                    contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                    modifier = Modifier.testTag("harness_fab")
+                ) {
+                    Icon(
+                        imageVector = Icons.Filled.Memory,
+                        contentDescription = "Abrir Harness Qwen local"
+                    )
+                }
+            },
             topBar = {
                 TopAppBar(
                     title = {

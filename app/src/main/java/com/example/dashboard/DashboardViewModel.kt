@@ -18,6 +18,17 @@ import com.example.energy_data_br.model.RepoArchitectureItem
 import com.example.energy_data_br.model.VerificationSnapshot
 import com.example.energy_data_br.model.VerificationStatus
 import com.example.energy_data_br.repository.EnergyDataRepository
+import com.example.harness.data.HarnessKnowledgeBase
+import com.example.harness.model.HarnessActionType
+import com.example.harness.model.HarnessEvidence
+import com.example.harness.model.HarnessIntent
+import com.example.harness.model.HarnessMessage
+import com.example.harness.model.HarnessValidationResult
+import com.example.harness.model.MapFocusRequest
+import com.example.harness.model.QwenServerStatus
+import com.example.harness.remote.QwenLocalClient
+import com.example.harness.validation.HarnessDeterministicRouter
+import com.example.harness.validation.HarnessIntentValidator
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -70,7 +81,13 @@ data class DashboardUiState(
     val overpassSpecs: List<OverpassCheckSpec> = EnergyCatalog.overpassChecks,
     val architectureRepos: List<RepoArchitectureItem> = EnergyCatalog.architectureRepos,
     val prTrackingList: List<com.example.energy_data_br.model.PrTrackingSpec> = EnergyCatalog.energyDataBrPrs,
-    val verificationHistory: List<VerificationSnapshot> = emptyList()
+    val verificationHistory: List<VerificationSnapshot> = emptyList(),
+    val mapFocusRequest: MapFocusRequest? = null,
+    val showHarnessSheet: Boolean = false,
+    val harnessEndpoint: String = HarnessIntentValidator.DEFAULT_ENDPOINT,
+    val qwenServerStatus: QwenServerStatus = QwenServerStatus.Unknown,
+    val isHarnessQuerying: Boolean = false,
+    val harnessMessages: List<HarnessMessage> = emptyList()
 ) {
     val latestBySpec: Map<String, VerificationSnapshot>
         get() = verificationHistory.groupBy { it.specId }
@@ -100,14 +117,16 @@ data class DashboardUiState(
 
 class DashboardViewModel(
     application: Application,
-    private val repository: EnergyDataRepository
+    private val repository: EnergyDataRepository,
+    private val qwenClient: QwenLocalClient = QwenLocalClient()
 ) : AndroidViewModel(application) {
 
     constructor(application: Application) : this(
         application = application,
         repository = EnergyDataRepository(
             verificationDao = EnergyDatabase.getInstance(application).verificationDao()
-        )
+        ),
+        qwenClient = QwenLocalClient()
     )
 
     private val _localState = MutableStateFlow(DashboardUiState())
@@ -279,6 +298,368 @@ class DashboardViewModel(
         viewModelScope.launch {
             repository.clearHistory()
             _localState.update { it.copy(statusBannerMessage = "Cache local de verificações limpo.") }
+        }
+    }
+
+    fun openHarnessSheet() {
+        _localState.update { it.copy(showHarnessSheet = true) }
+        if (_localState.value.qwenServerStatus is QwenServerStatus.Unknown) {
+            checkQwenServer()
+        }
+    }
+
+    fun closeHarnessSheet() {
+        _localState.update { it.copy(showHarnessSheet = false) }
+    }
+
+    fun updateHarnessEndpoint(endpoint: String) {
+        _localState.update { it.copy(harnessEndpoint = endpoint) }
+    }
+
+    fun checkQwenServer() {
+        val endpoint = _localState.value.harnessEndpoint
+        viewModelScope.launch {
+            _localState.update { it.copy(qwenServerStatus = QwenServerStatus.Checking) }
+            val status = qwenClient.checkHealth(endpoint)
+            _localState.update { it.copy(qwenServerStatus = status) }
+        }
+    }
+
+    fun submitHarnessPrompt(prompt: String) {
+        val cleanPrompt = prompt.trim()
+        if (cleanPrompt.isEmpty() || _localState.value.isHarnessQuerying) return
+
+        val endpoint = _localState.value.harnessEndpoint
+        val currentStatus = _localState.value.qwenServerStatus
+        val modelId = (currentStatus as? QwenServerStatus.Online)?.modelId
+        val latestState = uiState.value
+
+        // 1. Deterministic Router first (< 1 ms, 100% consistent even when Qwen 0.5B is offline)
+        val deterministicIntent = HarnessDeterministicRouter.routeOrNull(cleanPrompt)
+        if (deterministicIntent != null) {
+            val startMs = System.currentTimeMillis()
+            val execution = executeValidatedIntent(deterministicIntent)
+            val latencyMs = (System.currentTimeMillis() - startMs).coerceAtLeast(0L)
+            val msgId = System.currentTimeMillis()
+            val newMessage = HarnessMessage(
+                id = msgId,
+                userPrompt = cleanPrompt,
+                summary = execution.summary,
+                intent = deterministicIntent,
+                executed = true,
+                rawModelOutput = "",
+                modelId = "router-deterministico",
+                endpoint = "local://harness",
+                latencyMs = latencyMs,
+                evidences = execution.evidences
+            )
+            _localState.update {
+                it.copy(
+                    harnessMessages = (listOf(newMessage) + it.harnessMessages).take(20)
+                )
+            }
+            return
+        }
+
+        val compactContext = buildString {
+            append("tab=").append(latestState.activeTab.name.lowercase())
+            append(", map=").append(latestState.mapMode.name.lowercase())
+            append(", base=").append(latestState.mapBasemap.jsKey)
+            append(", oim=").append(latestState.mlShowOpenInfraMap)
+            append(", ethanolStatus=").append(latestState.overallEthanolStatus.labelPt)
+        }
+
+        viewModelScope.launch {
+            _localState.update { it.copy(isHarnessQuerying = true) }
+            val result = qwenClient.requestIntent(
+                rawEndpoint = endpoint,
+                modelId = modelId,
+                userPrompt = cleanPrompt,
+                compactContext = compactContext
+            )
+            val msgId = System.currentTimeMillis()
+            result.fold(
+                onSuccess = { completion ->
+                    when (val validation = HarnessIntentValidator.validateRawModelOutput(completion.content)) {
+                        is HarnessValidationResult.Valid -> {
+                            val (finalIntent, wasDisambiguated) = HarnessIntentValidator.refineStatusIntentForPrompt(
+                                intent = validation.intent,
+                                userPrompt = cleanPrompt
+                            )
+                            val execution = executeValidatedIntent(finalIntent)
+                            val summaryText = if (wasDisambiguated) {
+                                "${execution.summary} [Harness ajustou sub-alvo de '${validation.intent.target}' para '${finalIntent.target}' pelas palavras-chave da pergunta.]"
+                            } else {
+                                execution.summary
+                            }
+                            val newMessage = HarnessMessage(
+                                id = msgId,
+                                userPrompt = cleanPrompt,
+                                summary = summaryText,
+                                intent = finalIntent,
+                                executed = true,
+                                rawModelOutput = completion.content,
+                                modelId = completion.modelId,
+                                endpoint = endpoint,
+                                latencyMs = completion.latencyMs,
+                                evidences = execution.evidences
+                            )
+                            _localState.update {
+                                it.copy(
+                                    isHarnessQuerying = false,
+                                    qwenServerStatus = QwenServerStatus.Online(
+                                        modelId = completion.modelId,
+                                        nCtx = (it.qwenServerStatus as? QwenServerStatus.Online)?.nCtx,
+                                        latencyMs = completion.latencyMs
+                                    ),
+                                    harnessMessages = (listOf(newMessage) + it.harnessMessages).take(20)
+                                )
+                            }
+                        }
+                        is HarnessValidationResult.Rejected -> {
+                            val blocked = HarnessMessage(
+                                id = msgId,
+                                userPrompt = cleanPrompt,
+                                summary = "Resposta recebida do Qwen, mas bloqueada pelo validador do Harness.",
+                                executed = false,
+                                rejectedReason = validation.reason,
+                                rawModelOutput = completion.content,
+                                modelId = completion.modelId,
+                                endpoint = endpoint,
+                                latencyMs = completion.latencyMs
+                            )
+                            _localState.update {
+                                it.copy(
+                                    isHarnessQuerying = false,
+                                    harnessMessages = (listOf(blocked) + it.harnessMessages).take(20)
+                                )
+                            }
+                        }
+                    }
+                },
+                onFailure = { err ->
+                    val failed = HarnessMessage(
+                        id = msgId,
+                        userPrompt = cleanPrompt,
+                        summary = "Não foi possível consultar o Qwen local em $endpoint.",
+                        executed = false,
+                        rejectedReason = err.localizedMessage ?: err.javaClass.simpleName,
+                        endpoint = endpoint
+                    )
+                    _localState.update {
+                        it.copy(
+                            isHarnessQuerying = false,
+                            qwenServerStatus = QwenServerStatus.Offline(
+                                err.localizedMessage ?: "Falha de conexão local."
+                            ),
+                            harnessMessages = (listOf(failed) + it.harnessMessages).take(20)
+                        )
+                    }
+                }
+            )
+        }
+    }
+
+    private data class HarnessExecutionOutcome(
+        val summary: String,
+        val evidences: List<HarnessEvidence>
+    )
+
+    private fun executeValidatedIntent(intent: HarnessIntent): HarnessExecutionOutcome {
+        val current = uiState.value
+        val latestEvidence = current.verificationHistory.take(2).map { snap ->
+            HarnessEvidence(
+                source = "${snap.osmTagHint} (${snap.elementCount} elem.)",
+                timestampMillis = snap.checkedAtMillis,
+                sha256 = snap.payloadSha256,
+                confirmationLevel = snap.sourceClass
+            )
+        }
+
+        return when (intent.action) {
+            HarnessActionType.SWITCH_TAB -> {
+                val tab = when (intent.target) {
+                    "overview" -> DashboardTab.OVERVIEW
+                    "map" -> DashboardTab.MAP
+                    "data" -> DashboardTab.DATA
+                    else -> DashboardTab.ARCHITECTURE
+                }
+                selectTab(tab)
+                HarnessExecutionOutcome(
+                    summary = "Aba alterada para ${intent.target}.",
+                    evidences = emptyList()
+                )
+            }
+            HarnessActionType.SET_MAP_MODE -> {
+                val mode = when (intent.target) {
+                    "schematic" -> MapMode.SCHEMATIC
+                    "web_oim" -> MapMode.OPEN_INFRA_MAP
+                    else -> MapMode.MAPLIBRE_3_LAYERS
+                }
+                _localState.update { it.copy(activeTab = DashboardTab.MAP, mapMode = mode) }
+                HarnessExecutionOutcome(
+                    summary = "Mapa alterado para o modo ${intent.target}.",
+                    evidences = emptyList()
+                )
+            }
+            HarnessActionType.SET_BASEMAP -> {
+                val requested = when (intent.target) {
+                    "satellite" -> MapBasemap.SATELLITE
+                    "dark" -> MapBasemap.DARK
+                    else -> MapBasemap.MAP
+                }
+                val basemap = if (intent.enabled == false) MapBasemap.MAP else requested
+                _localState.update {
+                    it.copy(
+                        activeTab = DashboardTab.MAP,
+                        mapMode = MapMode.MAPLIBRE_3_LAYERS,
+                        mapBasemap = basemap
+                    )
+                }
+                val sourceLabel = when (basemap) {
+                    MapBasemap.SATELLITE -> "Esri World Imagery + Boundaries & Places"
+                    MapBasemap.DARK -> "Esri World Dark Gray Canvas"
+                    MapBasemap.MAP -> "Esri World Topo Map"
+                }
+                HarnessExecutionOutcome(
+                    summary = if (intent.enabled == false) {
+                        "${requested.labelPt} desativado; base retornada para ${basemap.labelPt}."
+                    } else {
+                        "Base cartográfica alterada para ${basemap.labelPt}."
+                    },
+                    evidences = listOf(
+                        HarnessEvidence(
+                            source = sourceLabel,
+                            timestampMillis = System.currentTimeMillis(),
+                            sha256 = null,
+                            confirmationLevel = "Visualização de fundo (não é cadastro oficial de dutos)"
+                        )
+                    )
+                )
+            }
+            HarnessActionType.TOGGLE_LAYER -> {
+                _localState.update { s ->
+                    when (intent.target) {
+                        "openinframap" -> s.copy(mlShowOpenInfraMap = intent.enabled ?: !s.mlShowOpenInfraMap)
+                        "energy_data_br" -> s.copy(mlShowEnergyDataBr = intent.enabled ?: !s.mlShowEnergyDataBr)
+                        "mex_planning" -> s.copy(mlShowMexPlanning = intent.enabled ?: !s.mlShowMexPlanning)
+                        "ethanol" -> s.copy(showEthanolLayer = intent.enabled ?: !s.showEthanolLayer)
+                        "power" -> s.copy(showPowerLayer = intent.enabled ?: !s.showPowerLayer)
+                        "hubs" -> s.copy(showHubsLayer = intent.enabled ?: !s.showHubsLayer)
+                        else -> s
+                    }
+                }
+                HarnessExecutionOutcome(
+                    summary = "Camada '${intent.target}' atualizada (${intent.enabled?.let { if (it) "visível" else "oculta" } ?: "alternada"}).",
+                    evidences = listOf(
+                        HarnessEvidence(
+                            source = "OpenInfraMap / catálogo local",
+                            timestampMillis = null,
+                            sha256 = current.importedMexLayer?.sha256?.takeIf { intent.target == "mex_planning" },
+                            confirmationLevel = "Descoberta colaborativa / referência local"
+                        )
+                    )
+                )
+            }
+            HarnessActionType.FOCUS_HUB -> {
+                val hub = current.hubs.first { it.id == intent.target }
+                _localState.update {
+                    it.copy(
+                        activeTab = DashboardTab.MAP,
+                        mapMode = MapMode.MAPLIBRE_3_LAYERS,
+                        selectedHubId = hub.id,
+                        mapFocusRequest = MapFocusRequest(
+                            lat = hub.coordinate.lat,
+                            lon = hub.coordinate.lon,
+                            zoom = 9.5,
+                            label = "${hub.name} (${hub.state})",
+                            nonce = System.currentTimeMillis()
+                        )
+                    )
+                }
+                HarnessExecutionOutcome(
+                    summary = "Mapa centralizado em ${hub.name} (${hub.state}). Coordenadas municipais aproximadas.",
+                    evidences = listOf(
+                        HarnessEvidence(
+                            source = "EnergyCatalog (${hub.id}: ${hub.coordinate.lat}, ${hub.coordinate.lon})",
+                            timestampMillis = null,
+                            sha256 = null,
+                            confirmationLevel = "Coordenada municipal aproximada (Pendente)"
+                        )
+                    )
+                )
+            }
+            HarnessActionType.RUN_OVERPASS_CHECK -> {
+                _localState.update { it.copy(activeTab = DashboardTab.DATA) }
+                if (intent.target == "all") {
+                    runFullOsmAudit()
+                    HarnessExecutionOutcome(
+                        summary = "Auditoria Overpass completa iniciada na aba Dados.",
+                        evidences = latestEvidence
+                    )
+                } else {
+                    val spec = current.overpassSpecs.first { it.id == intent.target }
+                    runSingleCheck(spec)
+                    HarnessExecutionOutcome(
+                        summary = "Consulta Overpass '${spec.osmTagHint}' iniciada na aba Dados.",
+                        evidences = latestEvidence
+                    )
+                }
+            }
+            HarnessActionType.KNOWLEDGE_QUERY -> {
+                val ethCount = current.latestBySpec["osm_ethanol_br"]?.elementCount
+                val logumCount = current.latestBySpec["osm_operator_logum"]?.elementCount
+                val alcCount = current.latestBySpec["osm_description_alcoolduto"]?.elementCount
+                val report = when (intent.target) {
+                    "iso_global_warm" -> HarnessKnowledgeBase.buildIsoGlobalWarmReport()
+                    "four_pipelines" -> HarnessKnowledgeBase.buildFourPipelinesReport(
+                        ethanolOsmCount = ethCount,
+                        logumOsmCount = logumCount,
+                        alcooldutoOsmCount = alcCount
+                    )
+                    else -> HarnessKnowledgeBase.buildIntegratedReposReport()
+                }
+                HarnessExecutionOutcome(summary = report.summary, evidences = report.evidences)
+            }
+            HarnessActionType.STATUS_REPORT -> {
+                val ethCount = current.latestBySpec["osm_ethanol_br"]?.elementCount
+                val logumCount = current.latestBySpec["osm_operator_logum"]?.elementCount
+                val alcCount = current.latestBySpec["osm_description_alcoolduto"]?.elementCount
+                when (intent.target) {
+                    "matrix" -> {
+                        HarnessExecutionOutcome(
+                            summary = "Matriz elétrica (BEN 2025, base 2024): ${EnergyCatalog.RENEWABLE_SHARE_LABEL} renovável, ${EnergyCatalog.OIEE_TOTAL_LABEL}, eólica+solar ${EnergyCatalog.WIND_SOLAR_COMBINED_LABEL}.",
+                            evidences = listOf(
+                                HarnessEvidence(
+                                    source = EnergyCatalog.SOURCE_BEN_LABEL,
+                                    timestampMillis = null,
+                                    sha256 = null,
+                                    confirmationLevel = "Resumo público oficial (sem feed ao vivo)"
+                                )
+                            )
+                        )
+                    }
+                    else -> {
+                        HarnessExecutionOutcome(
+                            summary = "Etanodutos: status ${current.overallEthanolStatus.labelPt}. " +
+                                "Última auditoria local → substance=ethanol: ${ethCount ?: "não medido"}, " +
+                                "operator~Logum: ${logumCount ?: "não medido"}, " +
+                                "description~Alcoolduto: ${alcCount ?: "não medido"}. " +
+                                "Registros OSM são descoberta colaborativa, não confirmação oficial.",
+                            evidences = latestEvidence.ifEmpty {
+                                listOf(
+                                    HarnessEvidence(
+                                        source = "Nenhuma consulta Overpass em cache ainda",
+                                        timestampMillis = null,
+                                        sha256 = null,
+                                        confirmationLevel = "Pendente"
+                                    )
+                                )
+                            }
+                        )
+                    }
+                }
+            }
         }
     }
 }

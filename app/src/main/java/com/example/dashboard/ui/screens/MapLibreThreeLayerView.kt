@@ -72,6 +72,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
+import com.example.R
 import com.example.dashboard.DashboardUiState
 import com.example.dashboard.MapBasemap
 import com.example.energy_data_br.data.EnergyCatalog
@@ -396,6 +397,14 @@ fun MapLibreThreeLayerView(
                                 "window.setLayerState && window.setLayerState($showOim, $showDb, $showMex, '$baseKey');",
                                 null
                             )
+                            val focus = state.mapFocusRequest
+                            if (focus != null && webView.getTag(R.id.tag_last_focus_nonce) != focus.nonce) {
+                                webView.setTag(R.id.tag_last_focus_nonce, focus.nonce)
+                                webView.evaluateJavascript(
+                                    "window.focusCoords && window.focusCoords(${focus.lat}, ${focus.lon}, ${focus.zoom});",
+                                    null
+                                )
+                            }
                         }
                     }
                 )
@@ -602,6 +611,15 @@ private fun buildMapLibreHtml(
     window.resizeMap = function() {
       if (mapInstance) {
         mapInstance.resize();
+      }
+    };
+
+    window._pendingFocus = null;
+    window.focusCoords = function(lat, lon, zoom) {
+      if (mapInstance && mapLoaded) {
+        mapInstance.flyTo({ center: [lon, lat], zoom: zoom || 9.5, essential: true });
+      } else {
+        window._pendingFocus = { lat: lat, lon: lon, zoom: zoom || 9.5 };
       }
     };
 
@@ -823,6 +841,11 @@ private fun buildMapLibreHtml(
           });
 
           applyState(window._pendingState);
+          if (window._pendingFocus) {
+            const f = window._pendingFocus;
+            window._pendingFocus = null;
+            mapInstance.flyTo({ center: [f.lon, f.lat], zoom: f.zoom, essential: true });
+          }
           setTimeout(function() { mapInstance.resize(); }, 250);
           setTimeout(function() { mapInstance.resize(); }, 900);
         });
