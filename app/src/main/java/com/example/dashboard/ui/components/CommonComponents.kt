@@ -66,7 +66,9 @@ fun StatusPill(
             Text(
                 text = status.labelPt,
                 style = MaterialTheme.typography.labelSmall,
-                color = accent
+                color = accent,
+                maxLines = 1,
+                softWrap = false
             )
         }
     }
@@ -98,7 +100,10 @@ fun RepoTagChip(
             Text(
                 text = label,
                 style = MaterialTheme.typography.labelSmall,
-                color = contentColor
+                color = contentColor,
+                maxLines = 1,
+                softWrap = false,
+                overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis
             )
         }
     }

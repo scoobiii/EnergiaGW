@@ -268,6 +268,7 @@ private fun MatrizBrApp(viewModel: DashboardViewModel) {
                         DashboardTab.MAP -> InfraMapScreen(
                             state = state,
                             onMapModeChange = viewModel::setMapMode,
+                            onMapBasemapChange = viewModel::setMapBasemap,
                             onToggleEthanol = viewModel::toggleEthanolLayer,
                             onTogglePower = viewModel::togglePowerLayer,
                             onToggleHubs = viewModel::toggleHubsLayer,

@@ -394,16 +394,20 @@ private fun PrTrackingCard(pr: com.example.energy_data_br.model.PrTrackingSpec) 
             modifier = Modifier.padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            Row(
+            Column(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
+                verticalArrangement = Arrangement.spacedBy(6.dp)
             ) {
-                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
                     RepoTagChip(
                         label = "${pr.repo} #${pr.number}",
                         containerColor = MaterialTheme.colorScheme.surface,
-                        contentColor = MaterialTheme.colorScheme.onSurface
+                        contentColor = MaterialTheme.colorScheme.onSurface,
+                        modifier = Modifier.weight(1f, fill = false)
                     )
                     RepoTagChip(
                         label = pr.statusLabel,
@@ -412,9 +416,11 @@ private fun PrTrackingCard(pr: com.example.energy_data_br.model.PrTrackingSpec) 
                     )
                 }
                 Text(
-                    text = "+${pr.additions}/-${pr.deletions}",
+                    text = "+${pr.additions} / -${pr.deletions} linhas",
                     style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    softWrap = false
                 )
             }
 

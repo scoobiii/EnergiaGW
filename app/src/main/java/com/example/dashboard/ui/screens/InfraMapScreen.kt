@@ -79,6 +79,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import com.example.R
 import com.example.dashboard.DashboardUiState
+import com.example.dashboard.MapBasemap
 import com.example.dashboard.MapMode
 import com.example.dashboard.ui.components.StatusPill
 import com.example.energy_data_br.data.EnergyCatalog
@@ -94,6 +95,7 @@ import kotlin.math.hypot
 fun InfraMapScreen(
     state: DashboardUiState,
     onMapModeChange: (MapMode) -> Unit,
+    onMapBasemapChange: (MapBasemap) -> Unit,
     onToggleEthanol: () -> Unit,
     onTogglePower: () -> Unit,
     onToggleHubs: () -> Unit,
@@ -126,7 +128,12 @@ fun InfraMapScreen(
                 shape = SegmentedButtonDefaults.itemShape(index = 0, count = 3),
                 modifier = Modifier.testTag("map_mode_maplibre_btn")
             ) {
-                Text("MapLibre")
+                Text(
+                    text = "MapLibre",
+                    style = MaterialTheme.typography.labelMedium,
+                    maxLines = 1,
+                    softWrap = false
+                )
             }
             SegmentedButton(
                 selected = state.mapMode == MapMode.SCHEMATIC,
@@ -134,7 +141,12 @@ fun InfraMapScreen(
                 shape = SegmentedButtonDefaults.itemShape(index = 1, count = 3),
                 modifier = Modifier.testTag("map_mode_schematic_btn")
             ) {
-                Text(stringResource(R.string.map_mode_schematic))
+                Text(
+                    text = stringResource(R.string.map_mode_schematic),
+                    style = MaterialTheme.typography.labelMedium,
+                    maxLines = 1,
+                    softWrap = false
+                )
             }
             SegmentedButton(
                 selected = state.mapMode == MapMode.OPEN_INFRA_MAP,
@@ -142,13 +154,19 @@ fun InfraMapScreen(
                 shape = SegmentedButtonDefaults.itemShape(index = 2, count = 3),
                 modifier = Modifier.testTag("map_mode_oim_btn")
             ) {
-                Text("Web OIM")
+                Text(
+                    text = "Web OIM",
+                    style = MaterialTheme.typography.labelMedium,
+                    maxLines = 1,
+                    softWrap = false
+                )
             }
         }
 
         when (state.mapMode) {
             MapMode.MAPLIBRE_3_LAYERS -> MapLibreThreeLayerView(
                 state = state,
+                onMapBasemapChange = onMapBasemapChange,
                 onToggleOpenInfraMap = onToggleMlOpenInfraMap,
                 onToggleEnergyDataBr = onToggleMlEnergyDataBr,
                 onToggleMexPlanning = onToggleMlMexPlanning,
@@ -402,7 +420,12 @@ private fun SchematicBrazilMapView(
                     horizontalAlignment = Alignment.End,
                     verticalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
-                    StatusPill(status = state.overallEthanolStatus)
+                    Surface(
+                        color = MaterialTheme.colorScheme.surface.copy(alpha = 0.94f),
+                        shape = RoundedCornerShape(50)
+                    ) {
+                        StatusPill(status = state.overallEthanolStatus)
+                    }
                     Surface(
                         color = MaterialTheme.colorScheme.surface.copy(alpha = 0.92f),
                         shape = RoundedCornerShape(12.dp),

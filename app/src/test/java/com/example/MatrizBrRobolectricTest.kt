@@ -132,6 +132,13 @@ class MatrizBrRobolectricTest {
                 vm.uiState.first { it.activeTab == DashboardTab.MAP }
             }
             assertEquals(MapMode.MAPLIBRE_3_LAYERS, afterTab.mapMode)
+            assertEquals(com.example.dashboard.MapBasemap.MAP, afterTab.mapBasemap)
+
+            vm.setMapBasemap(com.example.dashboard.MapBasemap.SATELLITE)
+            val afterSat = kotlinx.coroutines.withTimeout(5000) {
+                vm.uiState.first { it.mapBasemap == com.example.dashboard.MapBasemap.SATELLITE }
+            }
+            assertEquals(com.example.dashboard.MapBasemap.SATELLITE, afterSat.mapBasemap)
 
             val validFeature = """
                 {"type":"Feature","geometry":{"type":"Point","coordinates":[-47.15,-22.76]},"properties":{"name":"REPLAN"}}

@@ -3,11 +3,16 @@ package com.example.dashboard.ui.screens
 import android.annotation.SuppressLint
 import android.content.Intent
 import android.graphics.Bitmap
+import android.graphics.Color as AndroidColor
 import android.net.Uri
 import android.provider.OpenableColumns
+import android.view.View
+import android.view.ViewGroup
+import android.webkit.ConsoleMessage
 import android.webkit.WebChromeClient
 import android.webkit.WebResourceError
 import android.webkit.WebResourceRequest
+import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -32,17 +37,19 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Bolt
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.CloudOff
+import androidx.compose.material.icons.filled.DarkMode
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.FileUpload
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Layers
+import androidx.compose.material.icons.filled.Map
 import androidx.compose.material.icons.filled.OpenInBrowser
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Route
+import androidx.compose.material.icons.filled.SatelliteAlt
 import androidx.compose.material.icons.filled.Timeline
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -62,22 +69,30 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import com.example.dashboard.DashboardUiState
+import com.example.dashboard.MapBasemap
 import com.example.energy_data_br.data.EnergyCatalog
 import com.example.energy_data_br.data.GeoJsonTools
 
 /**
  * Integração nativa MapLibre GL JS (MVT/PBF) sem iframe:
- *  1) OpenInfraMap  -> tiles vetoriais https://openinframap.org/tiles/{z}/{x}/{y}.pbf (ODbL 1.0)
- *  2) Energy Data BR -> terminais e linhas de referência pública (exportável em GeoJSON)
- *  3) Planejamento MEx -> vazia até o usuário importar um arquivo GeoJSON real via SAF (sem permissão ampla)
+ *  - Bases selecionáveis sem recarregar o WebView:
+ *      • Mapa (CARTO Voyager raster)
+ *      • Satélite (Esri World Imagery raster)
+ *      • Escuro (CARTO Dark Matter raster)
+ *  - 3 camadas independentes sobrepostas:
+ *      1) OpenInfraMap  -> tiles vetoriais https://openinframap.org/tiles/{z}/{x}/{y}.pbf (ODbL 1.0)
+ *      2) Energy Data BR -> terminais e linhas de referência pública (exportável em GeoJSON)
+ *      3) Planejamento MEx -> vazia até o usuário importar um arquivo GeoJSON real via SAF (sem permissão ampla)
  */
 @SuppressLint("SetJavaScriptEnabled")
 @Composable
 fun MapLibreThreeLayerView(
     state: DashboardUiState,
+    onMapBasemapChange: (MapBasemap) -> Unit,
     onToggleOpenInfraMap: () -> Unit,
     onToggleEnergyDataBr: () -> Unit,
     onToggleMexPlanning: () -> Unit,
@@ -134,7 +149,8 @@ fun MapLibreThreeLayerView(
             mexDataGeoJson = mexGeoJson,
             initialShowOim = state.mlShowOpenInfraMap,
             initialShowDataBr = state.mlShowEnergyDataBr,
-            initialShowMex = state.mlShowMexPlanning
+            initialShowMex = state.mlShowMexPlanning,
+            initialBasemap = state.mapBasemap.jsKey
         )
     }
 
@@ -142,6 +158,42 @@ fun MapLibreThreeLayerView(
         modifier = modifier.fillMaxWidth(),
         verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
+        // Always-visible basemap switcher (Mapa / Satélite / Escuro)
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            listOf(
+                Triple(MapBasemap.MAP, Icons.Filled.Map, "basemap_map_chip"),
+                Triple(MapBasemap.SATELLITE, Icons.Filled.SatelliteAlt, "basemap_satellite_chip"),
+                Triple(MapBasemap.DARK, Icons.Filled.DarkMode, "basemap_dark_chip")
+            ).forEach { (basemap, icon, tag) ->
+                FilterChip(
+                    selected = state.mapBasemap == basemap,
+                    onClick = { onMapBasemapChange(basemap) },
+                    label = {
+                        Text(
+                            text = basemap.labelPt,
+                            maxLines = 1,
+                            softWrap = false,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    },
+                    leadingIcon = {
+                        Icon(
+                            imageVector = icon,
+                            contentDescription = null,
+                            modifier = Modifier.size(16.dp)
+                        )
+                    },
+                    modifier = Modifier
+                        .weight(1f)
+                        .testTag(tag)
+                )
+            }
+        }
+
         // 3 independent layer controls + SAF import/export
         Row(
             modifier = Modifier
@@ -153,21 +205,21 @@ fun MapLibreThreeLayerView(
             FilterChip(
                 selected = state.mlShowOpenInfraMap,
                 onClick = onToggleOpenInfraMap,
-                label = { Text("OpenInfraMap") },
+                label = { Text("OpenInfraMap", maxLines = 1, softWrap = false) },
                 leadingIcon = { Icon(Icons.Filled.Bolt, contentDescription = null, modifier = Modifier.size(16.dp)) },
                 modifier = Modifier.testTag("ml_toggle_oim")
             )
             FilterChip(
                 selected = state.mlShowEnergyDataBr,
                 onClick = onToggleEnergyDataBr,
-                label = { Text("Energy Data BR") },
+                label = { Text("Energy Data BR", maxLines = 1, softWrap = false) },
                 leadingIcon = { Icon(Icons.Filled.Route, contentDescription = null, modifier = Modifier.size(16.dp)) },
                 modifier = Modifier.testTag("ml_toggle_energy_data_br")
             )
             FilterChip(
                 selected = state.mlShowMexPlanning,
                 onClick = onToggleMexPlanning,
-                label = { Text("Planejamento MEx") },
+                label = { Text("Planejamento MEx", maxLines = 1, softWrap = false) },
                 leadingIcon = { Icon(Icons.Filled.Timeline, contentDescription = null, modifier = Modifier.size(16.dp)) },
                 modifier = Modifier.testTag("ml_toggle_mex")
             )
@@ -177,7 +229,7 @@ fun MapLibreThreeLayerView(
             ) {
                 Icon(Icons.Filled.FileUpload, contentDescription = null, modifier = Modifier.size(16.dp))
                 Spacer(modifier = Modifier.width(6.dp))
-                Text("Importar GeoJSON")
+                Text("Importar GeoJSON", maxLines = 1, softWrap = false)
             }
             OutlinedButton(
                 onClick = { exportLauncher.launch("energy_data_br_ref.geojson") },
@@ -185,7 +237,7 @@ fun MapLibreThreeLayerView(
             ) {
                 Icon(Icons.Filled.Download, contentDescription = null, modifier = Modifier.size(16.dp))
                 Spacer(modifier = Modifier.width(6.dp))
-                Text("Exportar")
+                Text("Exportar", maxLines = 1, softWrap = false)
             }
             OutlinedButton(
                 onClick = {
@@ -199,7 +251,7 @@ fun MapLibreThreeLayerView(
             ) {
                 Icon(Icons.Filled.OpenInBrowser, contentDescription = null, modifier = Modifier.size(16.dp))
                 Spacer(modifier = Modifier.width(6.dp))
-                Text("Web OIM")
+                Text("Web OIM", maxLines = 1, softWrap = false)
             }
         }
 
@@ -257,7 +309,7 @@ fun MapLibreThreeLayerView(
             }
         }
 
-        // Native MapLibre GL JS container (MVT/PBF)
+        // Native MapLibre GL JS container (MVT/PBF + Satellite/Map/Dark raster basemap)
         Card(
             modifier = Modifier
                 .fillMaxWidth()
@@ -271,11 +323,25 @@ fun MapLibreThreeLayerView(
                     modifier = Modifier.fillMaxSize(),
                     factory = { ctx ->
                         WebView(ctx).apply {
+                            layoutParams = ViewGroup.LayoutParams(
+                                ViewGroup.LayoutParams.MATCH_PARENT,
+                                ViewGroup.LayoutParams.MATCH_PARENT
+                            )
+                            setBackgroundColor(AndroidColor.parseColor("#0E1715"))
+                            setLayerType(View.LAYER_TYPE_HARDWARE, null)
                             settings.javaScriptEnabled = true
                             settings.domStorageEnabled = true
+                            settings.useWideViewPort = true
+                            settings.loadWithOverviewMode = true
+                            settings.cacheMode = WebSettings.LOAD_DEFAULT
+                            settings.mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
                             settings.allowFileAccess = false
                             settings.allowContentAccess = false
-                            webChromeClient = WebChromeClient()
+                            webChromeClient = object : WebChromeClient() {
+                                override fun onConsoleMessage(consoleMessage: ConsoleMessage?): Boolean {
+                                    return super.onConsoleMessage(consoleMessage)
+                                }
+                            }
                             webViewClient = object : WebViewClient() {
                                 override fun onPageStarted(view: WebView?, url: String?, favicon: Bitmap?) {
                                     isLoading = true
@@ -284,6 +350,10 @@ fun MapLibreThreeLayerView(
 
                                 override fun onPageFinished(view: WebView?, url: String?) {
                                     isLoading = false
+                                    view?.evaluateJavascript(
+                                        "window.resizeMap && window.resizeMap();",
+                                        null
+                                    )
                                 }
 
                                 override fun onReceivedError(
@@ -321,8 +391,9 @@ fun MapLibreThreeLayerView(
                             val showOim = if (state.mlShowOpenInfraMap) "true" else "false"
                             val showDb = if (state.mlShowEnergyDataBr) "true" else "false"
                             val showMex = if (state.mlShowMexPlanning) "true" else "false"
+                            val baseKey = state.mapBasemap.jsKey
                             webView.evaluateJavascript(
-                                "window.setLayerState && window.setLayerState($showOim, $showDb, $showMex);",
+                                "window.setLayerState && window.setLayerState($showOim, $showDb, $showMex, '$baseKey');",
                                 null
                             )
                         }
@@ -337,13 +408,18 @@ fun MapLibreThreeLayerView(
                     )
                 }
 
-                // Bottom attribution & honesty note
+                // Bottom attribution & honesty note synced to active basemap
+                val attributionText = when (state.mapBasemap) {
+                    MapBasemap.SATELLITE -> "Satélite: © Esri, Maxar, Earthstar Geographics · Camadas: ODbL 1.0 © OSM / OpenInfraMap"
+                    MapBasemap.MAP -> "Base: © OpenStreetMap · © CARTO · Camadas: ODbL 1.0 © OpenInfraMap (não oficial)"
+                    MapBasemap.DARK -> "Base escura: © OpenStreetMap · © CARTO · Camadas: ODbL 1.0 © OpenInfraMap"
+                }
                 Surface(
                     modifier = Modifier
                         .align(Alignment.BottomStart)
                         .padding(8.dp),
                     shape = RoundedCornerShape(8.dp),
-                    color = MaterialTheme.colorScheme.surface.copy(alpha = 0.9f),
+                    color = MaterialTheme.colorScheme.surface.copy(alpha = 0.92f),
                     border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
                 ) {
                     Row(
@@ -358,9 +434,11 @@ fun MapLibreThreeLayerView(
                             modifier = Modifier.size(13.dp)
                         )
                         Text(
-                            text = "MapLibre MVT/PBF · ODbL 1.0 © OpenStreetMap · OpenInfraMap (visualização, não oficial)",
+                            text = attributionText,
                             style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis
                         )
                     }
                 }
@@ -391,7 +469,7 @@ fun MapLibreThreeLayerView(
                             )
                             Spacer(modifier = Modifier.height(6.dp))
                             Text(
-                                text = "Não foi possível carregar MapLibre GL / tiles .pbf. Use a aba Esquemático para consulta offline.",
+                                text = "Não foi possível carregar MapLibre GL / tiles. Use a aba Esquemático para consulta offline.",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
@@ -427,11 +505,15 @@ private fun buildMapLibreHtml(
     mexDataGeoJson: String,
     initialShowOim: Boolean,
     initialShowDataBr: Boolean,
-    initialShowMex: Boolean
+    initialShowMex: Boolean,
+    initialBasemap: String
 ): String {
     val oimVis = if (initialShowOim) "visible" else "none"
     val dbVis = if (initialShowDataBr) "visible" else "none"
     val mexVis = if (initialShowMex) "visible" else "none"
+    val mapVis = if (initialBasemap == "map") "visible" else "none"
+    val satVis = if (initialBasemap == "satellite") "visible" else "none"
+    val darkVis = if (initialBasemap == "dark") "visible" else "none"
 
     return """
 <!doctype html>
@@ -439,164 +521,335 @@ private fun buildMapLibreHtml(
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no" />
-  <link href="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.css" rel="stylesheet" />
-  <script src="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.js"></script>
+  <link id="ml-css" href="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.css" rel="stylesheet" />
   <style>
-    html, body, #map { margin: 0; padding: 0; width: 100%; height: 100%; background: #0B1211; font-family: sans-serif; }
-    .badge { position: absolute; top: 8px; left: 8px; z-index: 5; background: rgba(11,18,17,0.85); color: #E6EFEC; border: 1px solid #344843; border-radius: 8px; padding: 5px 8px; font-size: 11px; }
-    .maplibregl-popup-content { background: #131D1B; color: #E6EFEC; border: 1px solid #344843; border-radius: 10px; font-size: 12px; }
+    html, body { margin: 0; padding: 0; width: 100%; height: 100%; overflow: hidden; background: #0E1715; font-family: sans-serif; }
+    #map { position: absolute; inset: 0; width: 100%; height: 100%; background: #0E1715; }
+    /* Critical fallback layout rules in case CDN stylesheet lags or is blocked */
+    .maplibregl-map { position: relative; overflow: hidden; }
+    .maplibregl-canvas-container, .maplibregl-canvas { position: absolute; left: 0; top: 0; width: 100%; height: 100%; }
+    .maplibregl-control-container { position: absolute; inset: 0; pointer-events: none; z-index: 4; }
+    .maplibregl-ctrl-top-right { position: absolute; top: 8px; right: 8px; pointer-events: auto; }
+    .maplibregl-ctrl-group { background: rgba(255,255,255,0.92); border-radius: 10px; box-shadow: 0 2px 6px rgba(0,0,0,0.28); overflow: hidden; display: flex; flex-direction: column; }
+    .maplibregl-ctrl-group button { width: 34px; height: 34px; border: 0; border-bottom: 1px solid #d5ddd9; background: transparent; color: #10241F; font-size: 16px; cursor: pointer; }
+    .maplibregl-ctrl-group button:last-child { border-bottom: 0; }
+    .badge { position: absolute; top: 8px; left: 8px; right: 54px; z-index: 6; background: rgba(11,18,17,0.88); color: #E6EFEC; border: 1px solid #344843; border-radius: 8px; padding: 5px 8px; font-size: 11px; line-height: 1.25; pointer-events: none; }
+    .badge.err { background: rgba(120,28,28,0.92); border-color: #ef4444; }
+    .maplibregl-popup-content { background: #131D1B; color: #E6EFEC; border: 1px solid #344843; border-radius: 10px; font-size: 12px; padding: 10px 12px; }
   </style>
 </head>
 <body>
   <div id="map"></div>
-  <div id="statusBadge" class="badge">Carregando tiles OpenInfraMap (.pbf)…</div>
+  <div id="statusBadge" class="badge">Inicializando MapLibre GL…</div>
   <script>
     const energyData = $energyDataGeoJson;
     const mexData = $mexDataGeoJson;
     const statusBadge = document.getElementById('statusBadge');
+    let mapInstance = null;
+    let mapLoaded = false;
+    window._pendingState = {
+      showOim: ${if (initialShowOim) "true" else "false"},
+      showDb: ${if (initialShowDataBr) "true" else "false"},
+      showMex: ${if (initialShowMex) "true" else "false"},
+      basemap: '$initialBasemap'
+    };
 
-    const map = new maplibregl.Map({
-      container: 'map',
-      style: {
-        version: 8,
-        sources: {
-          osmRaster: {
-            type: 'raster',
-            tiles: ['https://a.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}.png'],
-            tileSize: 256,
-            attribution: '© OpenStreetMap · CARTO'
-          }
-        },
-        layers: [
-          { id: 'bg', type: 'background', paint: { 'background-color': '#0B1211' } },
-          { id: 'basemap', type: 'raster', source: 'osmRaster', paint: { 'raster-opacity': 0.9 } }
-        ]
-      },
-      center: [-47.0, -21.8],
-      zoom: 5.5,
-      attributionControl: false
-    });
+    function setBadge(text, isErr) {
+      statusBadge.textContent = text;
+      if (isErr) statusBadge.classList.add('err');
+      else statusBadge.classList.remove('err');
+    }
 
-    map.addControl(new maplibregl.NavigationControl({ showCompass: false }), 'top-right');
-
-    map.on('load', () => {
-      map.addSource('openinframap', {
-        type: 'vector',
-        tiles: ['$oimTilesUrl'],
-        minzoom: 2,
-        maxzoom: 17
-      });
-
-      map.addLayer({
-        id: 'oim-power-line',
-        type: 'line',
-        source: 'openinframap',
-        'source-layer': 'power_line',
-        layout: { visibility: '$oimVis' },
-        paint: { 'line-color': '#4FD1B2', 'line-width': 1.4, 'line-opacity': 0.85 }
-      });
-
-      map.addLayer({
-        id: 'oim-petroleum-pipeline',
-        type: 'line',
-        source: 'openinframap',
-        'source-layer': 'petroleum_pipeline',
-        layout: { visibility: '$oimVis' },
-        paint: { 'line-color': '#5DC4E8', 'line-width': 2.0, 'line-opacity': 0.9 }
-      });
-
-      map.addLayer({
-        id: 'oim-other-pipeline',
-        type: 'line',
-        source: 'openinframap',
-        'source-layer': 'other_pipeline',
-        layout: { visibility: '$oimVis' },
-        paint: { 'line-color': '#A78BFA', 'line-width': 1.8, 'line-opacity': 0.85, 'line-dasharray': [2, 1.5] }
-      });
-
-      map.addSource('energy-data-br', { type: 'geojson', data: energyData });
-
-      map.addLayer({
-        id: 'edbr-segments',
-        type: 'line',
-        source: 'energy-data-br',
-        filter: ['==', ['get', 'kind'], 'segment'],
-        layout: { visibility: '$dbVis' },
-        paint: { 'line-color': '#F4B24A', 'line-width': 3.2, 'line-dasharray': [2, 1.5] }
-      });
-
-      map.addLayer({
-        id: 'edbr-hubs',
-        type: 'circle',
-        source: 'energy-data-br',
-        filter: ['==', ['get', 'kind'], 'hub'],
-        layout: { visibility: '$dbVis' },
-        paint: {
-          'circle-radius': 6.5,
-          'circle-color': '#F4B24A',
-          'circle-stroke-width': 2,
-          'circle-stroke-color': '#0B1211'
+    function applyState(st) {
+      if (!mapInstance || !mapLoaded) return;
+      const setVis = function(id, on) {
+        if (mapInstance.getLayer(id)) {
+          mapInstance.setLayoutProperty(id, 'visibility', on ? 'visible' : 'none');
         }
-      });
+      };
+      setVis('basemap-map', st.basemap === 'map');
+      setVis('basemap-satellite', st.basemap === 'satellite');
+      setVis('basemap-dark', st.basemap === 'dark');
+      setVis('oim-power-line', st.showOim);
+      setVis('oim-petroleum-pipeline', st.showOim);
+      setVis('oim-other-pipeline', st.showOim);
+      setVis('edbr-segments-casing', st.showDb);
+      setVis('edbr-segments', st.showDb);
+      setVis('edbr-hubs', st.showDb);
+      setVis('mex-corridors-casing', st.showMex);
+      setVis('mex-corridors-line', st.showMex);
+      setVis('mex-corridors-point', st.showMex);
+      if (mapInstance.getLayer('bg')) {
+        const bgColor = st.basemap === 'map' ? '#DCE6E2' : '#0B1211';
+        mapInstance.setPaintProperty('bg', 'background-color', bgColor);
+      }
+      const modeName = st.basemap === 'satellite' ? 'Satélite (Esri)' : (st.basemap === 'dark' ? 'Escuro' : 'Mapa');
+      setBadge('MapLibre · ' + modeName + ' · 3 camadas', false);
+    }
 
-      map.addSource('mex-planning', { type: 'geojson', data: mexData });
+    window.setLayerState = function(showOim, showDb, showMex, basemap) {
+      window._pendingState = {
+        showOim: !!showOim,
+        showDb: !!showDb,
+        showMex: !!showMex,
+        basemap: basemap || window._pendingState.basemap || 'map'
+      };
+      applyState(window._pendingState);
+    };
 
-      map.addLayer({
-        id: 'mex-corridors-line',
-        type: 'line',
-        source: 'mex-planning',
-        filter: ['in', ['geometry-type'], ['literal', ['LineString', 'MultiLineString', 'Polygon', 'MultiPolygon']]],
-        layout: { visibility: '$mexVis' },
-        paint: { 'line-color': '#C084FC', 'line-width': 3.2, 'line-dasharray': [3, 2] }
-      });
+    window.resizeMap = function() {
+      if (mapInstance) {
+        mapInstance.resize();
+      }
+    };
 
-      map.addLayer({
-        id: 'mex-corridors-point',
-        type: 'circle',
-        source: 'mex-planning',
-        filter: ['in', ['geometry-type'], ['literal', ['Point', 'MultiPoint']]],
-        layout: { visibility: '$mexVis' },
-        paint: { 'circle-radius': 6, 'circle-color': '#C084FC', 'circle-stroke-width': 1.5, 'circle-stroke-color': '#0B1211' }
-      });
-
-      map.on('click', 'edbr-hubs', (e) => {
-        const f = e.features && e.features[0];
-        if (!f) return;
-        const p = f.properties || {};
-        const wrap = document.createElement('div');
-        const titleEl = document.createElement('strong');
-        titleEl.textContent = p.name || '';
-        const roleEl = document.createElement('div');
-        roleEl.textContent = p.role || '';
-        const provEl = document.createElement('small');
-        provEl.textContent = p.provenance || '';
-        wrap.appendChild(titleEl);
-        wrap.appendChild(roleEl);
-        wrap.appendChild(provEl);
-        new maplibregl.Popup().setLngLat(e.lngLat).setDOMContent(wrap).addTo(map);
-      });
-
-      statusBadge.textContent = 'MapLibre ativo · 3 camadas independentes';
-    });
-
-    map.on('error', (e) => {
-      if (e && e.sourceId === 'openinframap') {
-        statusBadge.textContent = 'OpenInfraMap .pbf indisponível/CORS — camadas locais ativas';
+    window.addEventListener('error', function(ev) {
+      if (ev && ev.message && !mapLoaded) {
+        setBadge('Erro JS: ' + ev.message, true);
       }
     });
 
-    window.setLayerState = (showOim, showDb, showMex) => {
-      const setVis = (id, on) => {
-        if (map.getLayer(id)) map.setLayoutProperty(id, 'visibility', on ? 'visible' : 'none');
-      };
-      setVis('oim-power-line', showOim);
-      setVis('oim-petroleum-pipeline', showOim);
-      setVis('oim-other-pipeline', showOim);
-      setVis('edbr-segments', showDb);
-      setVis('edbr-hubs', showDb);
-      setVis('mex-corridors-line', showMex);
-      setVis('mex-corridors-point', showMex);
-    };
+    function checkWebGL() {
+      try {
+        const c = document.createElement('canvas');
+        return !!(c.getContext('webgl2') || c.getContext('webgl') || c.getContext('experimental-webgl'));
+      } catch (e) {
+        return false;
+      }
+    }
+
+    function initMap() {
+      if (typeof maplibregl === 'undefined') {
+        setBadge('Falha ao carregar biblioteca MapLibre GL da rede', true);
+        return;
+      }
+      if (!checkWebGL()) {
+        setBadge('WebGL indisponível neste dispositivo — use a aba Esquemático', true);
+        return;
+      }
+
+      try {
+        mapInstance = new maplibregl.Map({
+          container: 'map',
+          antialias: false,
+          fadeDuration: 0,
+          preserveDrawingBuffer: true,
+          style: {
+            version: 8,
+            sources: {
+              cartoVoyager: {
+                type: 'raster',
+                tiles: [
+                  'https://a.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}.png',
+                  'https://b.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}.png',
+                  'https://c.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}.png'
+                ],
+                tileSize: 256,
+                attribution: '© OpenStreetMap · © CARTO'
+              },
+              esriSatellite: {
+                type: 'raster',
+                tiles: [
+                  'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}'
+                ],
+                tileSize: 256,
+                maxzoom: 18,
+                attribution: '© Esri, Maxar, Earthstar Geographics'
+              },
+              cartoDark: {
+                type: 'raster',
+                tiles: [
+                  'https://a.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}.png',
+                  'https://b.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}.png',
+                  'https://c.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}.png'
+                ],
+                tileSize: 256,
+                attribution: '© OpenStreetMap · © CARTO'
+              }
+            },
+            layers: [
+              { id: 'bg', type: 'background', paint: { 'background-color': '${if (initialBasemap == "map") "#DCE6E2" else "#0B1211"}' } },
+              { id: 'basemap-map', type: 'raster', source: 'cartoVoyager', layout: { visibility: '$mapVis' }, paint: { 'raster-opacity': 1 } },
+              { id: 'basemap-satellite', type: 'raster', source: 'esriSatellite', layout: { visibility: '$satVis' }, paint: { 'raster-opacity': 1 } },
+              { id: 'basemap-dark', type: 'raster', source: 'cartoDark', layout: { visibility: '$darkVis' }, paint: { 'raster-opacity': 1 } }
+            ]
+          },
+          center: [-47.0, -21.8],
+          zoom: 5.5,
+          attributionControl: false
+        });
+
+        mapInstance.addControl(new maplibregl.NavigationControl({ showCompass: false }), 'top-right');
+
+        mapInstance.getCanvas().addEventListener('webglcontextlost', function(e) {
+          e.preventDefault();
+          setBadge('Contexto gráfico WebGL interrompido — toque em recarregar', true);
+        }, false);
+
+        mapInstance.on('load', function() {
+          mapLoaded = true;
+          mapInstance.resize();
+
+          mapInstance.addSource('openinframap', {
+            type: 'vector',
+            tiles: ['$oimTilesUrl'],
+            minzoom: 2,
+            maxzoom: 17
+          });
+
+          mapInstance.addLayer({
+            id: 'oim-power-line',
+            type: 'line',
+            source: 'openinframap',
+            'source-layer': 'power_line',
+            layout: { visibility: '$oimVis' },
+            paint: { 'line-color': '#10B981', 'line-width': 1.6, 'line-opacity': 0.9 }
+          });
+
+          mapInstance.addLayer({
+            id: 'oim-petroleum-pipeline',
+            type: 'line',
+            source: 'openinframap',
+            'source-layer': 'petroleum_pipeline',
+            layout: { visibility: '$oimVis' },
+            paint: { 'line-color': '#0EA5E9', 'line-width': 2.2, 'line-opacity': 0.92 }
+          });
+
+          mapInstance.addLayer({
+            id: 'oim-other-pipeline',
+            type: 'line',
+            source: 'openinframap',
+            'source-layer': 'other_pipeline',
+            layout: { visibility: '$oimVis' },
+            paint: { 'line-color': '#A855F7', 'line-width': 2.0, 'line-opacity': 0.9, 'line-dasharray': [2, 1.5] }
+          });
+
+          mapInstance.addSource('energy-data-br', { type: 'geojson', data: energyData });
+
+          mapInstance.addLayer({
+            id: 'edbr-segments-casing',
+            type: 'line',
+            source: 'energy-data-br',
+            filter: ['==', ['get', 'kind'], 'segment'],
+            layout: { visibility: '$dbVis' },
+            paint: { 'line-color': '#0B1211', 'line-width': 5.2, 'line-opacity': 0.65 }
+          });
+
+          mapInstance.addLayer({
+            id: 'edbr-segments',
+            type: 'line',
+            source: 'energy-data-br',
+            filter: ['==', ['get', 'kind'], 'segment'],
+            layout: { visibility: '$dbVis' },
+            paint: { 'line-color': '#F59E0B', 'line-width': 3.2, 'line-dasharray': [2, 1.2] }
+          });
+
+          mapInstance.addLayer({
+            id: 'edbr-hubs',
+            type: 'circle',
+            source: 'energy-data-br',
+            filter: ['==', ['get', 'kind'], 'hub'],
+            layout: { visibility: '$dbVis' },
+            paint: {
+              'circle-radius': 6.5,
+              'circle-color': '#F59E0B',
+              'circle-stroke-width': 2,
+              'circle-stroke-color': '#0B1211'
+            }
+          });
+
+          mapInstance.addSource('mex-planning', { type: 'geojson', data: mexData });
+
+          mapInstance.addLayer({
+            id: 'mex-corridors-casing',
+            type: 'line',
+            source: 'mex-planning',
+            filter: ['in', ['geometry-type'], ['literal', ['LineString', 'MultiLineString', 'Polygon', 'MultiPolygon']]],
+            layout: { visibility: '$mexVis' },
+            paint: { 'line-color': '#0B1211', 'line-width': 5.2, 'line-opacity': 0.65 }
+          });
+
+          mapInstance.addLayer({
+            id: 'mex-corridors-line',
+            type: 'line',
+            source: 'mex-planning',
+            filter: ['in', ['geometry-type'], ['literal', ['LineString', 'MultiLineString', 'Polygon', 'MultiPolygon']]],
+            layout: { visibility: '$mexVis' },
+            paint: { 'line-color': '#E879F9', 'line-width': 3.2, 'line-dasharray': [3, 2] }
+          });
+
+          mapInstance.addLayer({
+            id: 'mex-corridors-point',
+            type: 'circle',
+            source: 'mex-planning',
+            filter: ['in', ['geometry-type'], ['literal', ['Point', 'MultiPoint']]],
+            layout: { visibility: '$mexVis' },
+            paint: { 'circle-radius': 6.5, 'circle-color': '#E879F9', 'circle-stroke-width': 2, 'circle-stroke-color': '#0B1211' }
+          });
+
+          mapInstance.on('click', 'edbr-hubs', function(e) {
+            const f = e.features && e.features[0];
+            if (!f) return;
+            const p = f.properties || {};
+            const wrap = document.createElement('div');
+            const titleEl = document.createElement('strong');
+            titleEl.textContent = p.name || '';
+            const roleEl = document.createElement('div');
+            roleEl.textContent = p.role || '';
+            const provEl = document.createElement('small');
+            provEl.textContent = p.provenance || '';
+            wrap.appendChild(titleEl);
+            wrap.appendChild(roleEl);
+            wrap.appendChild(provEl);
+            new maplibregl.Popup().setLngLat(e.lngLat).setDOMContent(wrap).addTo(mapInstance);
+          });
+
+          applyState(window._pendingState);
+          setTimeout(function() { mapInstance.resize(); }, 250);
+          setTimeout(function() { mapInstance.resize(); }, 900);
+        });
+
+        let tileWarned = false;
+        mapInstance.on('error', function(e) {
+          if (e && e.sourceId === 'openinframap' && !tileWarned) {
+            tileWarned = true;
+            setBadge('Tiles OpenInfraMap (.pbf) restritos/CORS — base e camadas locais ativas', false);
+          } else if (e && (e.sourceId === 'esriSatellite' || e.sourceId === 'cartoVoyager' || e.sourceId === 'cartoDark')) {
+            setBadge('Falha ao baixar tiles de fundo (' + e.sourceId + ') — verifique a rede', true);
+          }
+        });
+
+        if (typeof ResizeObserver !== 'undefined') {
+          new ResizeObserver(function() { mapInstance.resize(); }).observe(document.getElementById('map'));
+        }
+      } catch (err) {
+        setBadge('Erro ao iniciar MapLibre: ' + (err && err.message ? err.message : err), true);
+      }
+    }
+
+    function loadScript(src, onOk, onFail) {
+      const s = document.createElement('script');
+      s.src = src;
+      s.async = true;
+      s.onload = onOk;
+      s.onerror = onFail;
+      document.head.appendChild(s);
+    }
+
+    loadScript(
+      'https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.js',
+      initMap,
+      function() {
+        setBadge('Tentando mirror alternativo do MapLibre GL…', false);
+        loadScript(
+          'https://cdn.jsdelivr.net/npm/maplibre-gl@4.7.1/dist/maplibre-gl.js',
+          initMap,
+          function() {
+            setBadge('Sem acesso à CDN MapLibre GL — use a aba Esquemático', true);
+          }
+        );
+      }
+    );
   </script>
 </body>
 </html>

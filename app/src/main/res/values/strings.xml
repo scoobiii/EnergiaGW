@@ -8,13 +8,13 @@
     <string name="hero_badge">EPE · BEN 2025 (BASE 2024)</string>
     <string name="hero_title">Matriz Energética do Brasil</string>
     <string name="hero_subtitle">Visualização em Brazil-Energy-Matrix-Dashboard com camada OpenInfraMap e dados isolados em energy-data-br.</string>
-    <string name="hero_cta_open_map">Abrir camada de mapa</string>
-    <string name="hero_cta_verify">Verificar fontes OSM</string>
+    <string name="hero_cta_open_map">Abrir mapa</string>
+    <string name="hero_cta_verify">Verificar OSM</string>
 
-    <string name="kpi_renewable_label">Renovabilidade elétrica</string>
-    <string name="kpi_total_label">Oferta interna (OIEE)</string>
+    <string name="kpi_renewable_label">Renovável</string>
+    <string name="kpi_total_label">Oferta (OIEE)</string>
     <string name="kpi_wind_solar_label">Eólica + Solar</string>
-    <string name="kpi_pipelines_label">Trechos de etanoduto</string>
+    <string name="kpi_pipelines_label">Etanodutos</string>
 
     <string name="section_mix_title">Composição da Matriz Elétrica</string>
     <string name="section_mix_note">Faixas conforme resumos públicos do BEN 2025 (EPE). Valores não medidos localmente são indicados explicitamente.</string>

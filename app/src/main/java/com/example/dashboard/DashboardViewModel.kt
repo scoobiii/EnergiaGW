@@ -40,10 +40,17 @@ enum class MapMode {
     OPEN_INFRA_MAP
 }
 
+enum class MapBasemap(val jsKey: String, val labelPt: String) {
+    MAP("map", "Mapa"),
+    SATELLITE("satellite", "Satélite"),
+    DARK("dark", "Escuro")
+}
+
 data class DashboardUiState(
     val activeTab: DashboardTab = DashboardTab.OVERVIEW,
     val selectedSourceId: String? = null,
     val mapMode: MapMode = MapMode.MAPLIBRE_3_LAYERS,
+    val mapBasemap: MapBasemap = MapBasemap.MAP,
     val showEthanolLayer: Boolean = true,
     val showPowerLayer: Boolean = true,
     val showHubsLayer: Boolean = true,
@@ -128,6 +135,10 @@ class DashboardViewModel(
 
     fun setMapMode(mode: MapMode) {
         _localState.update { it.copy(mapMode = mode) }
+    }
+
+    fun setMapBasemap(basemap: MapBasemap) {
+        _localState.update { it.copy(mapBasemap = basemap) }
     }
 
     fun toggleEthanolLayer() {

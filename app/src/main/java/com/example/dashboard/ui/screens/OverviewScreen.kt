@@ -214,6 +214,7 @@ private fun HeroMatrixCard(
                         modifier = Modifier
                             .weight(1f)
                             .testTag("hero_open_map_button"),
+                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
                         colors = ButtonDefaults.buttonColors(
                             containerColor = SignalEmerald200,
                             contentColor = ForestTeal900
@@ -228,6 +229,7 @@ private fun HeroMatrixCard(
                         Text(
                             text = stringResource(R.string.hero_cta_open_map),
                             maxLines = 1,
+                            softWrap = false,
                             overflow = TextOverflow.Ellipsis
                         )
                     }
@@ -237,6 +239,7 @@ private fun HeroMatrixCard(
                         modifier = Modifier
                             .weight(1f)
                             .testTag("hero_verify_osm_button"),
+                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
                         border = BorderStroke(1.dp, Color.White.copy(alpha = 0.4f)),
                         colors = ButtonDefaults.outlinedButtonColors(
                             contentColor = Color.White
@@ -251,6 +254,7 @@ private fun HeroMatrixCard(
                         Text(
                             text = stringResource(R.string.hero_cta_verify),
                             maxLines = 1,
+                            softWrap = false,
                             overflow = TextOverflow.Ellipsis
                         )
                     }
@@ -365,7 +369,7 @@ private fun KpiMetricCard(
                 text = sublabel,
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = 1,
+                maxLines = 2,
                 overflow = TextOverflow.Ellipsis
             )
         }
@@ -404,20 +408,20 @@ private fun EnergyMixBreakdownCard(
                 )
             }
 
-            Row(
+            Column(
                 modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(18.dp)
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(14.dp)
             ) {
                 Box(
                     modifier = Modifier
-                        .size(132.dp)
+                        .size(164.dp)
                         .semantics { contentDescription = chartDesc },
                     contentAlignment = Alignment.Center
                 ) {
                     Canvas(modifier = Modifier.fillMaxSize()) {
                         val total = sources.sumOf { it.shareMidpointPct.toDouble() }.toFloat().coerceAtLeast(1f)
-                        val strokeWidth = 22.dp.toPx()
+                        val strokeWidth = 24.dp.toPx()
                         val inset = strokeWidth / 2f
                         val arcSize = Size(size.width - strokeWidth, size.height - strokeWidth)
                         val topLeft = Offset(inset, inset)
@@ -467,7 +471,7 @@ private fun EnergyMixBreakdownCard(
                 }
 
                 Column(
-                    modifier = Modifier.weight(1f),
+                    modifier = Modifier.fillMaxWidth(),
                     verticalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
                     sources.take(5).forEach { source ->
@@ -475,19 +479,20 @@ private fun EnergyMixBreakdownCard(
                         Surface(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .clip(RoundedCornerShape(8.dp))
+                                .clip(RoundedCornerShape(10.dp))
                                 .clickable { onSelectSource(source.id) },
-                            color = if (isSelected) source.color.copy(alpha = 0.14f) else Color.Transparent,
-                            shape = RoundedCornerShape(8.dp)
+                            color = if (isSelected) source.color.copy(alpha = 0.14f)
+                            else MaterialTheme.colorScheme.surfaceContainerLow.copy(alpha = 0.55f),
+                            shape = RoundedCornerShape(10.dp)
                         ) {
                             Row(
-                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp),
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 9.dp),
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.SpaceBetween
                             ) {
                                 Row(
                                     verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    horizontalArrangement = Arrangement.spacedBy(10.dp),
                                     modifier = Modifier.weight(1f)
                                 ) {
                                     Box(
@@ -498,16 +503,19 @@ private fun EnergyMixBreakdownCard(
                                     )
                                     Text(
                                         text = source.name,
-                                        style = MaterialTheme.typography.bodySmall,
+                                        style = MaterialTheme.typography.bodyMedium,
                                         color = MaterialTheme.colorScheme.onSurface,
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis
                                     )
                                 }
+                                Spacer(modifier = Modifier.width(8.dp))
                                 Text(
                                     text = source.shareRangeLabel,
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 1,
+                                    softWrap = false
                                 )
                             }
                         }
@@ -610,9 +618,10 @@ private fun HonestyStatusCard(
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 Row(
+                    modifier = Modifier.weight(1f),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
