@@ -1,0 +1,691 @@
+package com.example.dashboard.ui.screens
+
+import android.annotation.SuppressLint
+import android.content.Intent
+import android.graphics.Bitmap
+import android.net.Uri
+import android.webkit.WebChromeClient
+import android.webkit.WebResourceError
+import android.webkit.WebResourceRequest
+import android.webkit.WebView
+import android.webkit.WebViewClient
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.detectTransformGestures
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.CloudOff
+import androidx.compose.material.icons.filled.FilterList
+import androidx.compose.material.icons.filled.Layers
+import androidx.compose.material.icons.filled.MyLocation
+import androidx.compose.material.icons.filled.OpenInBrowser
+import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.Route
+import androidx.compose.material3.Button
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.SegmentedButton
+import androidx.compose.material3.SegmentedButtonDefaults
+import androidx.compose.material3.SingleChoiceSegmentedButtonRow
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.PathEffect
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.viewinterop.AndroidView
+import com.example.R
+import com.example.dashboard.DashboardUiState
+import com.example.dashboard.MapMode
+import com.example.dashboard.ui.components.StatusPill
+import com.example.energy_data_br.data.EnergyCatalog
+import com.example.energy_data_br.model.GeoPoint
+import com.example.energy_data_br.model.OimLayer
+import com.example.energy_data_br.model.VerificationStatus
+import com.example.ui.theme.EthanolAmber600
+import com.example.ui.theme.GridBlue500
+import com.example.ui.theme.StatusVerifiedGreen
+import kotlin.math.hypot
+
+@Composable
+fun InfraMapScreen(
+    state: DashboardUiState,
+    onMapModeChange: (MapMode) -> Unit,
+    onToggleEthanol: () -> Unit,
+    onTogglePower: () -> Unit,
+    onToggleHubs: () -> Unit,
+    onToggleMlOpenInfraMap: () -> Unit,
+    onToggleMlEnergyDataBr: () -> Unit,
+    onToggleMlMexPlanning: () -> Unit,
+    onSelectHub: (String) -> Unit,
+    onSelectOimLayer: (OimLayer) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Column(
+        modifier = modifier
+            .fillMaxSize()
+            .padding(horizontal = 16.dp, vertical = 12.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp)
+    ) {
+        // 3-mode switcher: MapLibre nativo (3 camadas), Esquemático offline, Web OIM
+        SingleChoiceSegmentedButtonRow(
+            modifier = Modifier
+                .fillMaxWidth()
+                .testTag("map_mode_switcher")
+        ) {
+            SegmentedButton(
+                selected = state.mapMode == MapMode.MAPLIBRE_3_LAYERS,
+                onClick = { onMapModeChange(MapMode.MAPLIBRE_3_LAYERS) },
+                shape = SegmentedButtonDefaults.itemShape(index = 0, count = 3),
+                modifier = Modifier.testTag("map_mode_maplibre_btn")
+            ) {
+                Text("MapLibre")
+            }
+            SegmentedButton(
+                selected = state.mapMode == MapMode.SCHEMATIC,
+                onClick = { onMapModeChange(MapMode.SCHEMATIC) },
+                shape = SegmentedButtonDefaults.itemShape(index = 1, count = 3),
+                modifier = Modifier.testTag("map_mode_schematic_btn")
+            ) {
+                Text(stringResource(R.string.map_mode_schematic))
+            }
+            SegmentedButton(
+                selected = state.mapMode == MapMode.OPEN_INFRA_MAP,
+                onClick = { onMapModeChange(MapMode.OPEN_INFRA_MAP) },
+                shape = SegmentedButtonDefaults.itemShape(index = 2, count = 3),
+                modifier = Modifier.testTag("map_mode_oim_btn")
+            ) {
+                Text("Web OIM")
+            }
+        }
+
+        when (state.mapMode) {
+            MapMode.MAPLIBRE_3_LAYERS -> MapLibreThreeLayerView(
+                state = state,
+                onToggleOpenInfraMap = onToggleMlOpenInfraMap,
+                onToggleEnergyDataBr = onToggleMlEnergyDataBr,
+                onToggleMexPlanning = onToggleMlMexPlanning,
+                modifier = Modifier.weight(1f)
+            )
+            MapMode.SCHEMATIC -> SchematicBrazilMapView(
+                state = state,
+                onToggleEthanol = onToggleEthanol,
+                onTogglePower = onTogglePower,
+                onToggleHubs = onToggleHubs,
+                onSelectHub = onSelectHub,
+                modifier = Modifier.weight(1f)
+            )
+            MapMode.OPEN_INFRA_MAP -> OpenInfraMapWebView(
+                selectedLayer = state.selectedOimLayer,
+                onSelectOimLayer = onSelectOimLayer,
+                modifier = Modifier.weight(1f)
+            )
+        }
+    }
+}
+
+@Composable
+private fun SchematicBrazilMapView(
+    state: DashboardUiState,
+    onToggleEthanol: () -> Unit,
+    onTogglePower: () -> Unit,
+    onToggleHubs: () -> Unit,
+    onSelectHub: (String) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    var scale by remember { mutableFloatStateOf(1f) }
+    var panOffset by remember { mutableStateOf(Offset.Zero) }
+
+    val mapDesc = stringResource(R.string.cd_brazil_map)
+    val landColor = MaterialTheme.colorScheme.surfaceContainerHighest
+    val borderColor = MaterialTheme.colorScheme.outline
+    val gridColor = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)
+    val ethanolLineColor = if (state.overallEthanolStatus == VerificationStatus.VERIFIED_OSM) {
+        StatusVerifiedGreen
+    } else {
+        EthanolAmber600
+    }
+    val powerColor = GridBlue500
+    val selectedAccent = MaterialTheme.colorScheme.primary
+    val hubFill = MaterialTheme.colorScheme.surface
+
+    Column(
+        modifier = modifier.fillMaxWidth(),
+        verticalArrangement = Arrangement.spacedBy(10.dp)
+    ) {
+        // Layer toggle row
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            FilterChip(
+                selected = state.showEthanolLayer,
+                onClick = onToggleEthanol,
+                label = { Text(stringResource(R.string.map_layer_ethanol)) },
+                leadingIcon = {
+                    Icon(Icons.Filled.Route, contentDescription = null, modifier = Modifier.size(16.dp))
+                },
+                modifier = Modifier.testTag("layer_ethanol_chip")
+            )
+            FilterChip(
+                selected = state.showPowerLayer,
+                onClick = onTogglePower,
+                label = { Text(stringResource(R.string.map_layer_power)) },
+                leadingIcon = {
+                    Icon(Icons.Filled.Layers, contentDescription = null, modifier = Modifier.size(16.dp))
+                },
+                modifier = Modifier.testTag("layer_power_chip")
+            )
+            FilterChip(
+                selected = state.showHubsLayer,
+                onClick = onToggleHubs,
+                label = { Text(stringResource(R.string.map_layer_hubs)) },
+                leadingIcon = {
+                    Icon(Icons.Filled.FilterList, contentDescription = null, modifier = Modifier.size(16.dp))
+                },
+                modifier = Modifier.testTag("layer_hubs_chip")
+            )
+        }
+
+        // Interactive Canvas
+        Card(
+            modifier = Modifier
+                .fillMaxWidth()
+                .weight(1f),
+            shape = RoundedCornerShape(20.dp),
+            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+        ) {
+            Box(modifier = Modifier.fillMaxSize()) {
+                val hubs = state.hubs
+                val minLat = -34.5
+                val maxLat = 6.0
+                val minLon = -75.0
+                val maxLon = -33.5
+
+                fun project(pt: GeoPoint, w: Float, h: Float): Offset {
+                    val pad = 28f
+                    val drawW = (w - pad * 2f).coerceAtLeast(1f)
+                    val drawH = (h - pad * 2f).coerceAtLeast(1f)
+                    val lonSpan = (maxLon - minLon).toFloat()
+                    val latSpan = (maxLat - minLat).toFloat()
+                    val fitScale = minOf(drawW / lonSpan, drawH / latSpan)
+                    val offsetX = (w - lonSpan * fitScale) / 2f
+                    val offsetY = (h - latSpan * fitScale) / 2f
+                    val baseX = offsetX + ((pt.lon - minLon).toFloat() * fitScale)
+                    val baseY = offsetY + ((maxLat - pt.lat).toFloat() * fitScale)
+                    val cx = w / 2f
+                    val cy = h / 2f
+                    return Offset(
+                        x = cx + (baseX - cx) * scale + panOffset.x,
+                        y = cy + (baseY - cy) * scale + panOffset.y
+                    )
+                }
+
+                Canvas(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .semantics { contentDescription = mapDesc }
+                        .pointerInput(Unit) {
+                            detectTransformGestures { _, pan, zoom, _ ->
+                                val newScale = (scale * zoom).coerceIn(1f, 5.5f)
+                                scale = newScale
+                                panOffset += pan
+                            }
+                        }
+                        .pointerInput(hubs, state.showHubsLayer) {
+                            detectTapGestures { tap ->
+                                if (!state.showHubsLayer) return@detectTapGestures
+                                val nearest = hubs.minByOrNull { hub ->
+                                    val p = project(hub.coordinate, size.width.toFloat(), size.height.toFloat())
+                                    hypot(tap.x - p.x, tap.y - p.y)
+                                }
+                                if (nearest != null) {
+                                    val p = project(nearest.coordinate, size.width.toFloat(), size.height.toFloat())
+                                    if (hypot(tap.x - p.x, tap.y - p.y) <= 68f) {
+                                        onSelectHub(nearest.id)
+                                    }
+                                }
+                            }
+                        }
+                ) {
+                    val w = size.width
+                    val h = size.height
+
+                    // Cartographic graticule lines
+                    for (lat in -30..5 step 10) {
+                        val a = project(GeoPoint(lat.toDouble(), minLon), w, h)
+                        val b = project(GeoPoint(lat.toDouble(), maxLon), w, h)
+                        drawLine(color = gridColor, start = a, end = b, strokeWidth = 1f)
+                    }
+                    for (lon in -70..-35 step 10) {
+                        val a = project(GeoPoint(maxLat, lon.toDouble()), w, h)
+                        val b = project(GeoPoint(minLat, lon.toDouble()), w, h)
+                        drawLine(color = gridColor, start = a, end = b, strokeWidth = 1f)
+                    }
+
+                    // Brazil simplified outline polygon
+                    val path = Path()
+                    EnergyCatalog.brazilOutline.forEachIndexed { idx, pt ->
+                        val p = project(pt, w, h)
+                        if (idx == 0) path.moveTo(p.x, p.y) else path.lineTo(p.x, p.y)
+                    }
+                    path.close()
+                    drawPath(path = path, color = landColor)
+                    drawPath(
+                        path = path,
+                        color = borderColor,
+                        style = Stroke(width = 2.dp.toPx(), join = StrokeJoin.Round)
+                    )
+
+                    // Schematic SIN power corridors
+                    if (state.showPowerLayer) {
+                        val dash = PathEffect.dashPathEffect(floatArrayOf(12f, 10f))
+                        EnergyCatalog.schematicPowerLinks.forEach { (start, end) ->
+                            drawLine(
+                                color = powerColor.copy(alpha = 0.7f),
+                                start = project(start, w, h),
+                                end = project(end, w, h),
+                                strokeWidth = 2.2.dp.toPx(),
+                                pathEffect = dash,
+                                cap = StrokeCap.Round
+                            )
+                        }
+                    }
+
+                    // Logum ethanol reference corridors
+                    if (state.showEthanolLayer) {
+                        val isVerified = state.overallEthanolStatus == VerificationStatus.VERIFIED_OSM
+                        val lineEffect = if (isVerified) null else PathEffect.dashPathEffect(floatArrayOf(10f, 8f))
+                        state.segments.forEach { seg ->
+                            val oHub = hubs.find { it.id == seg.originHubId }
+                            val dHub = hubs.find { it.id == seg.destinationHubId }
+                            if (oHub != null && dHub != null) {
+                                drawLine(
+                                    color = ethanolLineColor,
+                                    start = project(oHub.coordinate, w, h),
+                                    end = project(dHub.coordinate, w, h),
+                                    strokeWidth = 3.5.dp.toPx(),
+                                    pathEffect = lineEffect,
+                                    cap = StrokeCap.Round
+                                )
+                            }
+                        }
+                    }
+
+                    // Hub markers
+                    if (state.showHubsLayer) {
+                        hubs.forEach { hub ->
+                            val p = project(hub.coordinate, w, h)
+                            val isSelected = hub.id == state.selectedHubId
+                            if (isSelected) {
+                                drawCircle(
+                                    color = selectedAccent.copy(alpha = 0.25f),
+                                    radius = 15.dp.toPx(),
+                                    center = p
+                                )
+                            }
+                            drawCircle(
+                                color = hubFill,
+                                radius = if (isSelected) 7.5.dp.toPx() else 5.5.dp.toPx(),
+                                center = p
+                            )
+                            drawCircle(
+                                color = if (isSelected) selectedAccent else ethanolLineColor,
+                                radius = if (isSelected) 7.5.dp.toPx() else 5.5.dp.toPx(),
+                                center = p,
+                                style = Stroke(width = 2.5.dp.toPx())
+                            )
+                        }
+                    }
+                }
+
+                // Top-right status + zoom controls
+                Column(
+                    modifier = Modifier
+                        .align(Alignment.TopEnd)
+                        .padding(10.dp),
+                    horizontalAlignment = Alignment.End,
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    StatusPill(status = state.overallEthanolStatus)
+                    Surface(
+                        color = MaterialTheme.colorScheme.surface.copy(alpha = 0.92f),
+                        shape = RoundedCornerShape(12.dp),
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+                    ) {
+                        IconButton(
+                            onClick = {
+                                scale = 1f
+                                panOffset = Offset.Zero
+                            },
+                            modifier = Modifier.testTag("map_reset_btn")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Filled.MyLocation,
+                                contentDescription = stringResource(R.string.map_reset_view),
+                                modifier = Modifier.size(20.dp)
+                            )
+                        }
+                    }
+                }
+
+                // Top-left legend pill
+                Surface(
+                    modifier = Modifier
+                        .align(Alignment.TopStart)
+                        .padding(10.dp),
+                    color = MaterialTheme.colorScheme.surface.copy(alpha = 0.92f),
+                    shape = RoundedCornerShape(12.dp),
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+                ) {
+                    Column(
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        LegendRow(color = ethanolLineColor, label = "Etanodutos (ref. Logum)")
+                        LegendRow(color = powerColor, label = "Corredores SIN (esquemático)")
+                    }
+                }
+
+                // Bottom focus tip (southeast zoom)
+                Surface(
+                    modifier = Modifier
+                        .align(Alignment.BottomStart)
+                        .padding(10.dp)
+                        .clip(RoundedCornerShape(10.dp))
+                        .clickable {
+                            scale = 3.2f
+                            panOffset = Offset(-180f, -150f)
+                        },
+                    color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.95f),
+                    shape = RoundedCornerShape(10.dp)
+                ) {
+                    Text(
+                        text = "Focar eixo MG–SP–RJ",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onPrimaryContainer,
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp)
+                    )
+                }
+            }
+        }
+
+        // Selected Hub detail strip
+        state.selectedHub?.let { hub ->
+            Card(
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(18.dp),
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+            ) {
+                Column(
+                    modifier = Modifier.padding(14.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = "${hub.name} (${hub.state})",
+                            style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                        Text(
+                            text = hub.hubType.labelPt,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.primary
+                        )
+                    }
+                    Text(
+                        text = hub.notes,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Text(
+                        text = "Coords mun. aprox.: %.3f, %.3f · %s".format(
+                            hub.coordinate.lat,
+                            hub.coordinate.lon,
+                            stringResource(R.string.map_legend_note)
+                        ),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun LegendRow(color: Color, label: String) {
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(6.dp)
+    ) {
+        Box(
+            modifier = Modifier
+                .width(14.dp)
+                .height(3.dp)
+                .background(color, RoundedCornerShape(2.dp))
+        )
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onSurface
+        )
+    }
+}
+
+@SuppressLint("SetJavaScriptEnabled")
+@Composable
+private fun OpenInfraMapWebView(
+    selectedLayer: OimLayer,
+    onSelectOimLayer: (OimLayer) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val context = LocalContext.current
+    var isLoading by remember { mutableStateOf(true) }
+    var hasError by remember { mutableStateOf(false) }
+    var reloadNonce by remember { mutableIntStateOf(0) }
+    var focusHash by remember { mutableStateOf(EnergyCatalog.OPENINFRAMAP_BRAZIL_HASH) }
+
+    val targetUrl = remember(focusHash) {
+        "${EnergyCatalog.OPENINFRAMAP_BASE_URL}/$focusHash"
+    }
+    val focusPresets = remember {
+        listOf(
+            "Brasil" to EnergyCatalog.OPENINFRAMAP_BRAZIL_HASH,
+            "Eixo MG–SP–RJ" to "#7/-22.20/-46.20",
+            "Paulínia / REPLAN" to "#11/-22.73/-47.15"
+        )
+    }
+
+    Column(
+        modifier = modifier.fillMaxWidth(),
+        verticalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            focusPresets.forEach { (label, hash) ->
+                FilterChip(
+                    selected = focusHash == hash,
+                    onClick = {
+                        focusHash = hash
+                        hasError = false
+                        isLoading = true
+                        reloadNonce++
+                    },
+                    label = { Text(label) }
+                )
+            }
+            OutlinedButton(
+                onClick = {
+                    val intent = Intent(Intent.ACTION_VIEW, Uri.parse(targetUrl))
+                    runCatching { context.startActivity(intent) }
+                },
+                modifier = Modifier.testTag("open_external_oim_btn")
+            ) {
+                Icon(Icons.Filled.OpenInBrowser, contentDescription = null, modifier = Modifier.size(16.dp))
+                Spacer(modifier = Modifier.width(6.dp))
+                Text(stringResource(R.string.map_open_external))
+            }
+        }
+
+        Card(
+            modifier = Modifier
+                .fillMaxWidth()
+                .weight(1f),
+            shape = RoundedCornerShape(20.dp),
+            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+        ) {
+            Box(modifier = Modifier.fillMaxSize()) {
+                AndroidView(
+                    modifier = Modifier.fillMaxSize(),
+                    factory = { ctx ->
+                        WebView(ctx).apply {
+                            settings.javaScriptEnabled = true
+                            settings.domStorageEnabled = true
+                            webChromeClient = WebChromeClient()
+                            webViewClient = object : WebViewClient() {
+                                override fun onPageStarted(view: WebView?, url: String?, favicon: Bitmap?) {
+                                    isLoading = true
+                                    hasError = false
+                                }
+
+                                override fun onPageFinished(view: WebView?, url: String?) {
+                                    isLoading = false
+                                }
+
+                                override fun onReceivedError(
+                                    view: WebView?,
+                                    request: WebResourceRequest?,
+                                    error: WebResourceError?
+                                ) {
+                                    if (request?.isForMainFrame == true) {
+                                        isLoading = false
+                                        hasError = true
+                                    }
+                                }
+                            }
+                            tag = "$targetUrl|$reloadNonce"
+                            loadUrl(targetUrl)
+                        }
+                    },
+                    update = { webView ->
+                        val expectedTag = "$targetUrl|$reloadNonce"
+                        if (webView.tag != expectedTag) {
+                            webView.tag = expectedTag
+                            webView.loadUrl(targetUrl)
+                        }
+                    }
+                )
+
+                if (isLoading && !hasError) {
+                    LinearProgressIndicator(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .align(Alignment.TopCenter)
+                    )
+                }
+
+                if (hasError) {
+                    Surface(
+                        modifier = Modifier.fillMaxSize(),
+                        color = MaterialTheme.colorScheme.surface
+                    ) {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .padding(24.dp),
+                            verticalArrangement = Arrangement.Center,
+                            horizontalAlignment = Alignment.CenterHorizontally
+                        ) {
+                            Icon(
+                                imageVector = Icons.Filled.CloudOff,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.size(44.dp)
+                            )
+                            Spacer(modifier = Modifier.height(12.dp))
+                            Text(
+                                text = stringResource(R.string.map_offline_title),
+                                style = MaterialTheme.typography.titleMedium,
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
+                            Spacer(modifier = Modifier.height(6.dp))
+                            Text(
+                                text = stringResource(R.string.map_offline_body),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                            Spacer(modifier = Modifier.height(16.dp))
+                            Button(onClick = {
+                                hasError = false
+                                isLoading = true
+                                reloadNonce++
+                            }) {
+                                Icon(Icons.Filled.Refresh, contentDescription = null, modifier = Modifier.size(18.dp))
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text(stringResource(R.string.map_retry))
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

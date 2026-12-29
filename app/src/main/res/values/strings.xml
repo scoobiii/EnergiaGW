@@ -1,0 +1,71 @@
+<resources>
+    <string name="app_name">Matriz BR</string>
+    <string name="nav_overview">Matriz</string>
+    <string name="nav_map">Mapa</string>
+    <string name="nav_pipelines">Dados</string>
+    <string name="nav_architecture">Arquitetura</string>
+
+    <string name="hero_badge">EPE · BEN 2025 (BASE 2024)</string>
+    <string name="hero_title">Matriz Energética do Brasil</string>
+    <string name="hero_subtitle">Visualização em Brazil-Energy-Matrix-Dashboard com camada OpenInfraMap e dados isolados em energy-data-br.</string>
+    <string name="hero_cta_open_map">Abrir camada de mapa</string>
+    <string name="hero_cta_verify">Verificar fontes OSM</string>
+
+    <string name="kpi_renewable_label">Renovabilidade elétrica</string>
+    <string name="kpi_total_label">Oferta interna (OIEE)</string>
+    <string name="kpi_wind_solar_label">Eólica + Solar</string>
+    <string name="kpi_pipelines_label">Trechos de etanoduto</string>
+
+    <string name="section_mix_title">Composição da Matriz Elétrica</string>
+    <string name="section_mix_note">Faixas conforme resumos públicos do BEN 2025 (EPE). Valores não medidos localmente são indicados explicitamente.</string>
+    <string name="section_split_title">Separação Recomendada</string>
+    <string name="section_honesty_title">Status da fonte cartográfica</string>
+    <string name="section_honesty_body">Antes de fixar a integração de etanodutos, confirme a existência de tags man_made=pipeline e substance=ethanol no OpenStreetMap via consulta Overpass ao vivo.</string>
+
+    <string name="map_mode_schematic">Esquemático</string>
+    <string name="map_mode_oim">OpenInfraMap</string>
+    <string name="map_layer_ethanol">Etanodutos (ref.)</string>
+    <string name="map_layer_power">Corredores elétricos</string>
+    <string name="map_layer_hubs">Terminais</string>
+    <string name="map_open_external">Abrir no navegador</string>
+    <string name="map_offline_title">Mapa OpenInfraMap indisponível</string>
+    <string name="map_offline_body">Verifique a conexão de rede ou use o modo esquemático offline com os terminais de referência.</string>
+    <string name="map_retry">Tentar novamente</string>
+    <string name="map_reset_view">Centralizar</string>
+    <string name="map_legend_note">Coordenadas aproximadas dos municípios-terminal; traçado real depende da confirmação na fonte cartográfica.</string>
+    <string name="map_oim_layer_power">Energia</string>
+    <string name="map_oim_layer_oil">Dutos / Óleo &amp; Gás</string>
+    <string name="map_oim_layer_telecom">Telecom</string>
+    <string name="map_oim_layer_water">Água</string>
+
+    <string name="data_repo_tag">energy-data-br</string>
+    <string name="data_header_title">Verificação de Etanodutos</string>
+    <string name="data_header_subtitle">Consultas reais à API pública Overpass (OpenStreetMap) com cache local Room e checksum SHA-256 do payload retornado.</string>
+    <string name="data_btn_run_all">Executar auditoria OSM</string>
+    <string name="data_btn_checking">Consultando Overpass…</string>
+    <string name="data_history_title">Histórico local (cache offline)</string>
+    <string name="data_history_empty_title">Nenhuma consulta registrada</string>
+    <string name="data_history_empty_body">Execute uma consulta Overpass acima para confirmar a cobertura real de etanodutos no OpenStreetMap.</string>
+    <string name="data_segments_title">Trechos de referência pública (Logum)</string>
+    <string name="data_segments_note">Extensões citadas de fontes públicas (BNDES, Transpetro, CanaOnline). Geometria vetorial não confirmada até validação OSM.</string>
+    <string name="data_clear_history">Limpar cache</string>
+
+    <string name="arch_title">Arquitetura de Repositórios</string>
+    <string name="arch_subtitle">Decisão recomendada para integrar o OpenInfraMap sem acoplar coleta de dados à camada visual.</string>
+    <string name="arch_decision_title">Se escolher apenas 1 repositório agora</string>
+    <string name="arch_decision_body">Integre o OpenInfraMap no Brazil-Energy-Matrix-Dashboard. Os etanodutos entram como camada própria; se houver coleta ou ETL independente, mantenha os dados no energy-data-br.</string>
+    <string name="arch_checklist_title">Checklist antes de integrar</string>
+    <string name="arch_tiles_title">Endpoint de Tiles Vetoriais OpenInfraMap</string>
+    <string name="arch_tiles_note">Tiles .pbf requerem renderizador vetorial (MapLibre GL / QGIS) ou embed web direto via openinframap.org.</string>
+    <string name="arch_copy_endpoint">Copiar endpoint</string>
+    <string name="arch_copied">Copiado para a área de transferência</string>
+
+    <string name="status_verified">Verificado OSM</string>
+    <string name="status_pending">A confirmar</string>
+    <string name="status_no_data">Sem retorno OSM</string>
+    <string name="status_offline">Offline / Falha</string>
+
+    <string name="cd_hero_banner">Ilustração de linhas de transmissão e dutos energéticos sobre topografia do Brasil</string>
+    <string name="cd_energy_chart">Gráfico de composição da matriz elétrica brasileira</string>
+    <string name="cd_brazil_map">Mapa esquemático do Brasil com terminais e corredores de referência</string>
+</resources>

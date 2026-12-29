@@ -1,0 +1,565 @@
+package com.example.dashboard.ui.screens
+
+import android.annotation.SuppressLint
+import android.content.Intent
+import android.graphics.Bitmap
+import android.net.Uri
+import android.webkit.WebChromeClient
+import android.webkit.WebResourceError
+import android.webkit.WebResourceRequest
+import android.webkit.WebView
+import android.webkit.WebViewClient
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Bolt
+import androidx.compose.material.icons.filled.CloudOff
+import androidx.compose.material.icons.filled.Info
+import androidx.compose.material.icons.filled.Layers
+import androidx.compose.material.icons.filled.OpenInBrowser
+import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.Route
+import androidx.compose.material.icons.filled.Timeline
+import androidx.compose.material3.Button
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.Icon
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.viewinterop.AndroidView
+import com.example.dashboard.DashboardUiState
+import com.example.energy_data_br.data.EnergyCatalog
+import org.json.JSONArray
+import org.json.JSONObject
+
+/**
+ * Integração nativa MapLibre GL JS (MVT/PBF) sem iframe:
+ *  1) OpenInfraMap  -> tiles vetoriais https://openinframap.org/tiles/{z}/{x}/{y}.pbf (ODbL 1.0)
+ *  2) Energy Data BR -> terminais e linhas de referência pública (GeoPackage oficial pendente)
+ *  3) Planejamento MEx -> camada reservada e vazia até existir GeoJSON/GeoPackage real
+ */
+@SuppressLint("SetJavaScriptEnabled")
+@Composable
+fun MapLibreThreeLayerView(
+    state: DashboardUiState,
+    onToggleOpenInfraMap: () -> Unit,
+    onToggleEnergyDataBr: () -> Unit,
+    onToggleMexPlanning: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val context = LocalContext.current
+    var isLoading by remember { mutableStateOf(true) }
+    var hasError by remember { mutableStateOf(false) }
+    var reloadNonce by remember { mutableIntStateOf(0) }
+
+    val energyGeoJson = remember(state.hubs, state.segments) {
+        buildEnergyDataBrGeoJson(state)
+    }
+
+    val htmlPayload = remember(energyGeoJson) {
+        buildMapLibreHtml(
+            oimTilesUrl = EnergyCatalog.OPENINFRAMAP_VECTOR_TILE_ENDPOINT,
+            energyDataGeoJson = energyGeoJson,
+            initialShowOim = state.mlShowOpenInfraMap,
+            initialShowDataBr = state.mlShowEnergyDataBr,
+            initialShowMex = state.mlShowMexPlanning
+        )
+    }
+
+    Column(
+        modifier = modifier.fillMaxWidth(),
+        verticalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        // 3 independent layer controls matching the requested architecture
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            FilterChip(
+                selected = state.mlShowOpenInfraMap,
+                onClick = onToggleOpenInfraMap,
+                label = { Text("OpenInfraMap") },
+                leadingIcon = {
+                    Icon(Icons.Filled.Bolt, contentDescription = null, modifier = Modifier.size(16.dp))
+                },
+                modifier = Modifier.testTag("ml_toggle_oim")
+            )
+            FilterChip(
+                selected = state.mlShowEnergyDataBr,
+                onClick = onToggleEnergyDataBr,
+                label = { Text("Energy Data BR") },
+                leadingIcon = {
+                    Icon(Icons.Filled.Route, contentDescription = null, modifier = Modifier.size(16.dp))
+                },
+                modifier = Modifier.testTag("ml_toggle_energy_data_br")
+            )
+            FilterChip(
+                selected = state.mlShowMexPlanning,
+                onClick = onToggleMexPlanning,
+                label = { Text("Planejamento MEx") },
+                leadingIcon = {
+                    Icon(Icons.Filled.Timeline, contentDescription = null, modifier = Modifier.size(16.dp))
+                },
+                modifier = Modifier.testTag("ml_toggle_mex")
+            )
+            OutlinedButton(
+                onClick = {
+                    val intent = Intent(
+                        Intent.ACTION_VIEW,
+                        Uri.parse("${EnergyCatalog.OPENINFRAMAP_BASE_URL}/${EnergyCatalog.OPENINFRAMAP_BRAZIL_HASH}")
+                    )
+                    runCatching { context.startActivity(intent) }
+                },
+                modifier = Modifier.testTag("ml_open_external_oim")
+            ) {
+                Icon(Icons.Filled.OpenInBrowser, contentDescription = null, modifier = Modifier.size(16.dp))
+                Spacer(modifier = Modifier.width(6.dp))
+                Text("Web OIM")
+            }
+        }
+
+        // Honest banner when Planejamento MEx is enabled with no real file loaded
+        AnimatedVisibility(visible = state.mlShowMexPlanning) {
+            Surface(
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(12.dp),
+                color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.55f),
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.secondary.copy(alpha = 0.4f))
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Icon(
+                        imageVector = Icons.Filled.Info,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.secondary,
+                        modifier = Modifier.size(18.dp)
+                    )
+                    Text(
+                        text = "Planejamento MEx: nenhum GeoJSON/GeoPackage de novos corredores carregado. Nenhuma rota foi inventada.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSecondaryContainer
+                    )
+                }
+            }
+        }
+
+        // Native MapLibre GL JS container (MVT/PBF)
+        Card(
+            modifier = Modifier
+                .fillMaxWidth()
+                .weight(1f),
+            shape = RoundedCornerShape(20.dp),
+            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+        ) {
+            Box(modifier = Modifier.fillMaxSize()) {
+                AndroidView(
+                    modifier = Modifier.fillMaxSize(),
+                    factory = { ctx ->
+                        WebView(ctx).apply {
+                            settings.javaScriptEnabled = true
+                            settings.domStorageEnabled = true
+                            settings.allowFileAccess = false
+                            settings.allowContentAccess = false
+                            webChromeClient = WebChromeClient()
+                            webViewClient = object : WebViewClient() {
+                                override fun onPageStarted(view: WebView?, url: String?, favicon: Bitmap?) {
+                                    isLoading = true
+                                    hasError = false
+                                }
+
+                                override fun onPageFinished(view: WebView?, url: String?) {
+                                    isLoading = false
+                                }
+
+                                override fun onReceivedError(
+                                    view: WebView?,
+                                    request: WebResourceRequest?,
+                                    error: WebResourceError?
+                                ) {
+                                    if (request?.isForMainFrame == true) {
+                                        isLoading = false
+                                        hasError = true
+                                    }
+                                }
+                            }
+                            tag = reloadNonce
+                            loadDataWithBaseURL(
+                                "https://openinframap.org/",
+                                htmlPayload,
+                                "text/html",
+                                "UTF-8",
+                                null
+                            )
+                        }
+                    },
+                    update = { webView ->
+                        if (webView.tag != reloadNonce) {
+                            webView.tag = reloadNonce
+                            webView.loadDataWithBaseURL(
+                                "https://openinframap.org/",
+                                htmlPayload,
+                                "text/html",
+                                "UTF-8",
+                                null
+                            )
+                        } else {
+                            val showOim = if (state.mlShowOpenInfraMap) "true" else "false"
+                            val showDb = if (state.mlShowEnergyDataBr) "true" else "false"
+                            val showMex = if (state.mlShowMexPlanning) "true" else "false"
+                            webView.evaluateJavascript(
+                                "window.setLayerState && window.setLayerState($showOim, $showDb, $showMex);",
+                                null
+                            )
+                        }
+                    }
+                )
+
+                if (isLoading && !hasError) {
+                    LinearProgressIndicator(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .align(Alignment.TopCenter)
+                    )
+                }
+
+                // Bottom attribution & honesty note
+                Surface(
+                    modifier = Modifier
+                        .align(Alignment.BottomStart)
+                        .padding(8.dp),
+                    shape = RoundedCornerShape(8.dp),
+                    color = MaterialTheme.colorScheme.surface.copy(alpha = 0.9f),
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                        horizontalArrangement = Arrangement.spacedBy(5.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Icon(
+                            imageVector = Icons.Filled.Layers,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(13.dp)
+                        )
+                        Text(
+                            text = "MapLibre MVT/PBF · ODbL 1.0 © OpenStreetMap · OpenInfraMap (visualização, não oficial)",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
+
+                if (hasError) {
+                    Surface(
+                        modifier = Modifier.fillMaxSize(),
+                        color = MaterialTheme.colorScheme.surface
+                    ) {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .padding(24.dp),
+                            verticalArrangement = Arrangement.Center,
+                            horizontalAlignment = Alignment.CenterHorizontally
+                        ) {
+                            Icon(
+                                imageVector = Icons.Filled.CloudOff,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.size(44.dp)
+                            )
+                            Spacer(modifier = Modifier.height(12.dp))
+                            Text(
+                                text = "MapLibre indisponível sem rede",
+                                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
+                            Spacer(modifier = Modifier.height(6.dp))
+                            Text(
+                                text = "Não foi possível carregar MapLibre GL / tiles .pbf. Use a aba Esquemático para consulta offline.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                            Spacer(modifier = Modifier.height(16.dp))
+                            Button(onClick = {
+                                hasError = false
+                                isLoading = true
+                                reloadNonce++
+                            }) {
+                                Icon(Icons.Filled.Refresh, contentDescription = null, modifier = Modifier.size(18.dp))
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text("Tentar novamente")
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+private fun buildEnergyDataBrGeoJson(state: DashboardUiState): String {
+    val features = JSONArray()
+    val hubsById = state.hubs.associateBy { it.id }
+
+    // Terminal reference points
+    state.hubs.forEach { hub ->
+        val geometry = JSONObject()
+            .put("type", "Point")
+            .put("coordinates", JSONArray().put(hub.coordinate.lon).put(hub.coordinate.lat))
+        val props = JSONObject()
+            .put("kind", "hub")
+            .put("name", "${hub.name} (${hub.state})")
+            .put("role", hub.hubType.labelPt)
+            .put("provenance", "Coordenada municipal aproximada · GeoPackage oficial pendente")
+        features.put(
+            JSONObject()
+                .put("type", "Feature")
+                .put("geometry", geometry)
+                .put("properties", props)
+        )
+    }
+
+    // Schematic reference connections between terminals
+    state.segments.forEach { seg ->
+        val o = hubsById[seg.originHubId] ?: return@forEach
+        val d = hubsById[seg.destinationHubId] ?: return@forEach
+        val coords = JSONArray()
+            .put(JSONArray().put(o.coordinate.lon).put(o.coordinate.lat))
+            .put(JSONArray().put(d.coordinate.lon).put(d.coordinate.lat))
+        val geometry = JSONObject()
+            .put("type", "LineString")
+            .put("coordinates", coords)
+        val props = JSONObject()
+            .put("kind", "segment")
+            .put("name", seg.name)
+            .put("length", seg.lengthLabel)
+            .put("status", seg.status.labelPt)
+        features.put(
+            JSONObject()
+                .put("type", "Feature")
+                .put("geometry", geometry)
+                .put("properties", props)
+        )
+    }
+
+    return JSONObject()
+        .put("type", "FeatureCollection")
+        .put("features", features)
+        .toString()
+}
+
+private fun buildMapLibreHtml(
+    oimTilesUrl: String,
+    energyDataGeoJson: String,
+    initialShowOim: Boolean,
+    initialShowDataBr: Boolean,
+    initialShowMex: Boolean
+): String {
+    val oimVis = if (initialShowOim) "visible" else "none"
+    val dbVis = if (initialShowDataBr) "visible" else "none"
+    val mexVis = if (initialShowMex) "visible" else "none"
+
+    return """
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no" />
+  <link href="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.css" rel="stylesheet" />
+  <script src="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.js"></script>
+  <style>
+    html, body, #map { margin: 0; padding: 0; width: 100%; height: 100%; background: #0B1211; font-family: sans-serif; }
+    .badge { position: absolute; top: 8px; left: 8px; z-index: 5; background: rgba(11,18,17,0.85); color: #E6EFEC; border: 1px solid #344843; border-radius: 8px; padding: 5px 8px; font-size: 11px; }
+    .maplibregl-popup-content { background: #131D1B; color: #E6EFEC; border: 1px solid #344843; border-radius: 10px; font-size: 12px; }
+  </style>
+</head>
+<body>
+  <div id="map"></div>
+  <div id="statusBadge" class="badge">Carregando tiles OpenInfraMap (.pbf)…</div>
+  <script>
+    const energyData = $energyDataGeoJson;
+    const emptyMex = { type: 'FeatureCollection', features: [] };
+    const statusBadge = document.getElementById('statusBadge');
+
+    const map = new maplibregl.Map({
+      container: 'map',
+      style: {
+        version: 8,
+        sources: {
+          osmRaster: {
+            type: 'raster',
+            tiles: ['https://a.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}.png'],
+            tileSize: 256,
+            attribution: '© OpenStreetMap · CARTO'
+          }
+        },
+        layers: [
+          { id: 'bg', type: 'background', paint: { 'background-color': '#0B1211' } },
+          { id: 'basemap', type: 'raster', source: 'osmRaster', paint: { 'raster-opacity': 0.9 } }
+        ]
+      },
+      center: [-47.0, -21.8],
+      zoom: 5.5,
+      attributionControl: false
+    });
+
+    map.addControl(new maplibregl.NavigationControl({ showCompass: false }), 'top-right');
+
+    map.on('load', () => {
+      // 1) OpenInfraMap vector tiles (MVT/PBF)
+      map.addSource('openinframap', {
+        type: 'vector',
+        tiles: ['$oimTilesUrl'],
+        minzoom: 2,
+        maxzoom: 17
+      });
+
+      map.addLayer({
+        id: 'oim-power-line',
+        type: 'line',
+        source: 'openinframap',
+        'source-layer': 'power_line',
+        layout: { visibility: '$oimVis' },
+        paint: { 'line-color': '#4FD1B2', 'line-width': 1.4, 'line-opacity': 0.85 }
+      });
+
+      map.addLayer({
+        id: 'oim-petroleum-pipeline',
+        type: 'line',
+        source: 'openinframap',
+        'source-layer': 'petroleum_pipeline',
+        layout: { visibility: '$oimVis' },
+        paint: { 'line-color': '#5DC4E8', 'line-width': 2.0, 'line-opacity': 0.9 }
+      });
+
+      map.addLayer({
+        id: 'oim-other-pipeline',
+        type: 'line',
+        source: 'openinframap',
+        'source-layer': 'other_pipeline',
+        layout: { visibility: '$oimVis' },
+        paint: { 'line-color': '#A78BFA', 'line-width': 1.8, 'line-opacity': 0.85, 'line-dasharray': [2, 1.5] }
+      });
+
+      // 2) Energy Data BR reference overlay (GeoPackage pending)
+      map.addSource('energy-data-br', { type: 'geojson', data: energyData });
+
+      map.addLayer({
+        id: 'edbr-segments',
+        type: 'line',
+        source: 'energy-data-br',
+        filter: ['==', ['get', 'kind'], 'segment'],
+        layout: { visibility: '$dbVis' },
+        paint: {
+          'line-color': '#F4B24A',
+          'line-width': 3.2,
+          'line-dasharray': [2, 1.5]
+        }
+      });
+
+      map.addLayer({
+        id: 'edbr-hubs',
+        type: 'circle',
+        source: 'energy-data-br',
+        filter: ['==', ['get', 'kind'], 'hub'],
+        layout: { visibility: '$dbVis' },
+        paint: {
+          'circle-radius': 6.5,
+          'circle-color': '#F4B24A',
+          'circle-stroke-width': 2,
+          'circle-stroke-color': '#0B1211'
+        }
+      });
+
+      // 3) Planejamento MEx (empty until official GeoJSON/GeoPackage is imported)
+      map.addSource('mex-planning', { type: 'geojson', data: emptyMex });
+      map.addLayer({
+        id: 'mex-corridors',
+        type: 'line',
+        source: 'mex-planning',
+        layout: { visibility: '$mexVis' },
+        paint: { 'line-color': '#C084FC', 'line-width': 3.0, 'line-dasharray': [3, 2] }
+      });
+
+      map.on('click', 'edbr-hubs', (e) => {
+        const f = e.features && e.features[0];
+        if (!f) return;
+        const p = f.properties || {};
+        const wrap = document.createElement('div');
+        const titleEl = document.createElement('strong');
+        titleEl.textContent = p.name || '';
+        const roleEl = document.createElement('div');
+        roleEl.textContent = p.role || '';
+        const provEl = document.createElement('small');
+        provEl.textContent = p.provenance || '';
+        wrap.appendChild(titleEl);
+        wrap.appendChild(roleEl);
+        wrap.appendChild(provEl);
+        new maplibregl.Popup()
+          .setLngLat(e.lngLat)
+          .setDOMContent(wrap)
+          .addTo(map);
+      });
+
+      statusBadge.textContent = 'MapLibre ativo · 3 camadas independentes';
+    });
+
+    map.on('error', (e) => {
+      if (e && e.sourceId === 'openinframap') {
+        statusBadge.textContent = 'OpenInfraMap .pbf indisponível/CORS — camadas locais ativas';
+      }
+    });
+
+    window.setLayerState = (showOim, showDb, showMex) => {
+      const setVis = (id, on) => {
+        if (map.getLayer(id)) map.setLayoutProperty(id, 'visibility', on ? 'visible' : 'none');
+      };
+      setVis('oim-power-line', showOim);
+      setVis('oim-petroleum-pipeline', showOim);
+      setVis('oim-other-pipeline', showOim);
+      setVis('edbr-segments', showDb);
+      setVis('edbr-hubs', showDb);
+      setVis('mex-corridors', showMex);
+    };
+  </script>
+</body>
+</html>
+""".trimIndent()
+}

@@ -1,0 +1,6 @@
+{
+  "name": "Matriz BR",
+  "description": "Painel da matriz energética brasileira com camada OpenInfraMap, verificação de etanodutos e separação energy-data-br.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
