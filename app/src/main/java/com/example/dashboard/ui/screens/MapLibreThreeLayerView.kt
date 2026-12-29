@@ -79,10 +79,10 @@ import com.example.energy_data_br.data.GeoJsonTools
 
 /**
  * Integração nativa MapLibre GL JS (MVT/PBF) sem iframe:
- *  - Bases selecionáveis sem recarregar o WebView:
- *      • Mapa (CARTO Voyager raster)
- *      • Satélite (Esri World Imagery raster)
- *      • Escuro (CARTO Dark Matter raster)
+ *  - Bases selecionáveis sem API key e sem recarregar o WebView:
+ *      • Mapa (Esri World Topo Map raster)
+ *      • Satélite (Esri World Imagery + rótulos/limites de referência)
+ *      • Escuro (Esri World Dark Gray Canvas + rótulos)
  *  - 3 camadas independentes sobrepostas:
  *      1) OpenInfraMap  -> tiles vetoriais https://openinframap.org/tiles/{z}/{x}/{y}.pbf (ODbL 1.0)
  *      2) Energy Data BR -> terminais e linhas de referência pública (exportável em GeoJSON)
@@ -410,9 +410,9 @@ fun MapLibreThreeLayerView(
 
                 // Bottom attribution & honesty note synced to active basemap
                 val attributionText = when (state.mapBasemap) {
-                    MapBasemap.SATELLITE -> "Satélite: © Esri, Maxar, Earthstar Geographics · Camadas: ODbL 1.0 © OSM / OpenInfraMap"
-                    MapBasemap.MAP -> "Base: © OpenStreetMap · © CARTO · Camadas: ODbL 1.0 © OpenInfraMap (não oficial)"
-                    MapBasemap.DARK -> "Base escura: © OpenStreetMap · © CARTO · Camadas: ODbL 1.0 © OpenInfraMap"
+                    MapBasemap.SATELLITE -> "Satélite: © Esri, Maxar, Earthstar Geographics · ODbL 1.0 © OSM / OpenInfraMap"
+                    MapBasemap.MAP -> "Base: © Esri, HERE, Garmin, © OSM · Camadas: ODbL 1.0 © OpenInfraMap"
+                    MapBasemap.DARK -> "Base escura: © Esri, HERE, Garmin, © OSM · Camadas: ODbL 1.0 © OpenInfraMap"
                 }
                 Surface(
                     modifier = Modifier
@@ -569,7 +569,9 @@ private fun buildMapLibreHtml(
       };
       setVis('basemap-map', st.basemap === 'map');
       setVis('basemap-satellite', st.basemap === 'satellite');
+      setVis('basemap-satellite-labels', st.basemap === 'satellite');
       setVis('basemap-dark', st.basemap === 'dark');
+      setVis('basemap-dark-labels', st.basemap === 'dark');
       setVis('oim-power-line', st.showOim);
       setVis('oim-petroleum-pipeline', st.showOim);
       setVis('oim-other-pipeline', st.showOim);
@@ -637,15 +639,14 @@ private fun buildMapLibreHtml(
           style: {
             version: 8,
             sources: {
-              cartoVoyager: {
+              esriTopo: {
                 type: 'raster',
                 tiles: [
-                  'https://a.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}.png',
-                  'https://b.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}.png',
-                  'https://c.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}.png'
+                  'https://server.arcgisonline.com/ArcGIS/rest/services/World_Topo_Map/MapServer/tile/{z}/{y}/{x}'
                 ],
                 tileSize: 256,
-                attribution: '© OpenStreetMap · © CARTO'
+                maxzoom: 18,
+                attribution: '© Esri, HERE, Garmin, © OpenStreetMap contributors'
               },
               esriSatellite: {
                 type: 'raster',
@@ -656,22 +657,39 @@ private fun buildMapLibreHtml(
                 maxzoom: 18,
                 attribution: '© Esri, Maxar, Earthstar Geographics'
               },
-              cartoDark: {
+              esriSatLabels: {
                 type: 'raster',
                 tiles: [
-                  'https://a.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}.png',
-                  'https://b.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}.png',
-                  'https://c.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}.png'
+                  'https://server.arcgisonline.com/ArcGIS/rest/services/Reference/World_Boundaries_and_Places/MapServer/tile/{z}/{y}/{x}'
                 ],
                 tileSize: 256,
-                attribution: '© OpenStreetMap · © CARTO'
+                maxzoom: 18
+              },
+              esriDark: {
+                type: 'raster',
+                tiles: [
+                  'https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Dark_Gray_Base/MapServer/tile/{z}/{y}/{x}'
+                ],
+                tileSize: 256,
+                maxzoom: 16,
+                attribution: '© Esri, HERE, Garmin, © OpenStreetMap contributors'
+              },
+              esriDarkLabels: {
+                type: 'raster',
+                tiles: [
+                  'https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Dark_Gray_Reference/MapServer/tile/{z}/{y}/{x}'
+                ],
+                tileSize: 256,
+                maxzoom: 16
               }
             },
             layers: [
               { id: 'bg', type: 'background', paint: { 'background-color': '${if (initialBasemap == "map") "#DCE6E2" else "#0B1211"}' } },
-              { id: 'basemap-map', type: 'raster', source: 'cartoVoyager', layout: { visibility: '$mapVis' }, paint: { 'raster-opacity': 1 } },
+              { id: 'basemap-map', type: 'raster', source: 'esriTopo', layout: { visibility: '$mapVis' }, paint: { 'raster-opacity': 1 } },
               { id: 'basemap-satellite', type: 'raster', source: 'esriSatellite', layout: { visibility: '$satVis' }, paint: { 'raster-opacity': 1 } },
-              { id: 'basemap-dark', type: 'raster', source: 'cartoDark', layout: { visibility: '$darkVis' }, paint: { 'raster-opacity': 1 } }
+              { id: 'basemap-satellite-labels', type: 'raster', source: 'esriSatLabels', layout: { visibility: '$satVis' }, paint: { 'raster-opacity': 0.85 } },
+              { id: 'basemap-dark', type: 'raster', source: 'esriDark', layout: { visibility: '$darkVis' }, paint: { 'raster-opacity': 1 } },
+              { id: 'basemap-dark-labels', type: 'raster', source: 'esriDarkLabels', layout: { visibility: '$darkVis' }, paint: { 'raster-opacity': 0.9 } }
             ]
           },
           center: [-47.0, -21.8],
@@ -703,7 +721,7 @@ private fun buildMapLibreHtml(
             source: 'openinframap',
             'source-layer': 'power_line',
             layout: { visibility: '$oimVis' },
-            paint: { 'line-color': '#10B981', 'line-width': 1.6, 'line-opacity': 0.9 }
+            paint: { 'line-color': '#10B981', 'line-width': 1.2, 'line-opacity': 0.65 }
           });
 
           mapInstance.addLayer({
@@ -712,7 +730,7 @@ private fun buildMapLibreHtml(
             source: 'openinframap',
             'source-layer': 'petroleum_pipeline',
             layout: { visibility: '$oimVis' },
-            paint: { 'line-color': '#0EA5E9', 'line-width': 2.2, 'line-opacity': 0.92 }
+            paint: { 'line-color': '#38BDF8', 'line-width': 2.6, 'line-opacity': 0.95 }
           });
 
           mapInstance.addLayer({
@@ -721,7 +739,7 @@ private fun buildMapLibreHtml(
             source: 'openinframap',
             'source-layer': 'other_pipeline',
             layout: { visibility: '$oimVis' },
-            paint: { 'line-color': '#A855F7', 'line-width': 2.0, 'line-opacity': 0.9, 'line-dasharray': [2, 1.5] }
+            paint: { 'line-color': '#E879F9', 'line-width': 2.6, 'line-opacity': 0.95, 'line-dasharray': [2, 1.5] }
           });
 
           mapInstance.addSource('energy-data-br', { type: 'geojson', data: energyData });
@@ -814,7 +832,7 @@ private fun buildMapLibreHtml(
           if (e && e.sourceId === 'openinframap' && !tileWarned) {
             tileWarned = true;
             setBadge('Tiles OpenInfraMap (.pbf) restritos/CORS — base e camadas locais ativas', false);
-          } else if (e && (e.sourceId === 'esriSatellite' || e.sourceId === 'cartoVoyager' || e.sourceId === 'cartoDark')) {
+          } else if (e && (e.sourceId === 'esriSatellite' || e.sourceId === 'esriTopo' || e.sourceId === 'esriDark')) {
             setBadge('Falha ao baixar tiles de fundo (' + e.sourceId + ') — verifique a rede', true);
           }
         });
