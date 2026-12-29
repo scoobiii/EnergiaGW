@@ -440,7 +440,7 @@ private fun buildMapLibreHtml(
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no" />
   <link href="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.css" rel="stylesheet" />
-  <script src="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.js"></script>
+  <script src="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.js" onerror="document.getElementById('statusBadge').textContent='ERRO: MapLibre GL JS não carregou de unpkg.com';"></script>
   <style>
     html, body, #map { margin: 0; padding: 0; width: 100%; height: 100%; background: #0B1211; font-family: sans-serif; }
     .badge { position: absolute; top: 8px; left: 8px; z-index: 5; background: rgba(11,18,17,0.85); color: #E6EFEC; border: 1px solid #344843; border-radius: 8px; padding: 5px 8px; font-size: 11px; }
@@ -454,6 +454,11 @@ private fun buildMapLibreHtml(
     const energyData = $energyDataGeoJson;
     const mexData = $mexDataGeoJson;
     const statusBadge = document.getElementById('statusBadge');
+
+    if (!window.maplibregl) {
+      statusBadge.textContent = 'ERRO: biblioteca MapLibre GL JS indisponível';
+      throw new Error('MapLibre GL JS não foi carregado; verifique CDN/rede/TLS.');
+    }
 
     const map = new maplibregl.Map({
       container: 'map',
@@ -576,13 +581,16 @@ private fun buildMapLibreHtml(
         new maplibregl.Popup().setLngLat(e.lngLat).setDOMContent(wrap).addTo(map);
       });
 
-      statusBadge.textContent = 'MapLibre ativo · 3 camadas independentes';
+      statusBadge.textContent = 'Estilo carregado · verificando tiles…';
+      map.once('idle', () => {
+        statusBadge.textContent = 'Mapa renderizado · camadas vetoriais carregadas';
+      });
     });
 
     map.on('error', (e) => {
-      if (e && e.sourceId === 'openinframap') {
-        statusBadge.textContent = 'OpenInfraMap .pbf indisponível/CORS — camadas locais ativas';
-      }
+      const source = e && e.sourceId ? ' [' + e.sourceId + ']' : '';
+      const detail = e && e.error && e.error.message ? e.error.message : 'erro de recurso ou renderização';
+      statusBadge.textContent = ('ERRO MapLibre' + source + ': ' + detail).slice(0, 180);
     });
 
     window.setLayerState = (showOim, showDb, showMex) => {
