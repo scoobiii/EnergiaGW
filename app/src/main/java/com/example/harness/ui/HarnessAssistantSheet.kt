@@ -21,9 +21,11 @@ import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.filled.Block
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.CloudOff
+import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.Memory
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Security
+import androidx.compose.material.icons.filled.Thermostat
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -63,7 +65,9 @@ fun HarnessAssistantSheet(
     onDismiss: () -> Unit,
     onEndpointChange: (String) -> Unit,
     onCheckConnection: () -> Unit,
-    onSubmitPrompt: (String) -> Unit
+    onSubmitPrompt: (String) -> Unit,
+    onOpenGlobalWarm: () -> Unit = {},
+    onCopyReceipt: () -> Unit = {}
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     var promptText by remember { mutableStateOf("") }
@@ -159,20 +163,47 @@ fun HarnessAssistantSheet(
                             modifier = Modifier.size(18.dp)
                         )
                     }
-                    Text(
-                        text = when (serverStatus) {
-                            is QwenServerStatus.Online ->
-                                "Online · ${serverStatus.modelId.substringAfterLast('/')} · ctx ${serverStatus.nCtx ?: "n/d"} · ${serverStatus.latencyMs} ms"
-                            is QwenServerStatus.Offline -> serverStatus.reason
-                            is QwenServerStatus.Checking -> "Consultando $endpoint/models…"
-                            is QwenServerStatus.Unknown -> "Clique em Testar para checar o llama-server local."
-                        },
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurface,
-                        modifier = Modifier.weight(1f),
-                        maxLines = 2,
-                        overflow = TextOverflow.Ellipsis
-                    )
+                    Column(modifier = Modifier.weight(1f)) {
+                        when (serverStatus) {
+                            is QwenServerStatus.Online -> {
+                                Text(
+                                    text = "Online · ctx ${serverStatus.nCtx ?: "n/d"} · ${serverStatus.latencyMs} ms",
+                                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                                    color = StatusVerifiedGreen,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                Text(
+                                    text = serverStatus.modelId.substringAfterLast('/'),
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                            is QwenServerStatus.Offline -> Text(
+                                text = serverStatus.reason,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurface,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            is QwenServerStatus.Checking -> Text(
+                                text = "Consultando $endpoint/models…",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurface,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            is QwenServerStatus.Unknown -> Text(
+                                text = "Clique em Testar para checar o llama-server local.",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurface,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    }
                 }
             }
 
@@ -203,6 +234,33 @@ fun HarnessAssistantSheet(
                     Icon(Icons.Filled.Refresh, contentDescription = null, modifier = Modifier.size(16.dp))
                     Spacer(modifier = Modifier.width(4.dp))
                     Text("Testar", maxLines = 1, softWrap = false)
+                }
+            }
+
+            // Quick utility actions (no FAB clutter)
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                OutlinedButton(
+                    onClick = onOpenGlobalWarm,
+                    modifier = Modifier
+                        .weight(1f)
+                        .testTag("harness_open_global_warm_btn")
+                ) {
+                    Icon(Icons.Filled.Thermostat, contentDescription = null, modifier = Modifier.size(16.dp))
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text("Simulador 45 °C", maxLines = 1, softWrap = false)
+                }
+                OutlinedButton(
+                    onClick = onCopyReceipt,
+                    modifier = Modifier
+                        .weight(1f)
+                        .testTag("harness_copy_receipt_btn")
+                ) {
+                    Icon(Icons.Filled.ContentCopy, contentDescription = null, modifier = Modifier.size(16.dp))
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text("Recibo SHA-256", maxLines = 1, softWrap = false)
                 }
             }
 

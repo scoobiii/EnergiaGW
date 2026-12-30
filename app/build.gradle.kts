@@ -160,6 +160,8 @@ dependencies {
 
 val coreCoverageIncludes = listOf(
   "com/example/harness/data/HarnessKnowledgeBase*.class",
+  "com/example/harness/data/GlobalWarmEngine*.class",
+  "com/example/harness/data/AuditReceiptExporter*.class",
   "com/example/harness/validation/HarnessDeterministicRouter*.class",
   "com/example/harness/validation/HarnessIntentValidator*.class",
   "com/example/harness/remote/QwenLocalClient*.class",

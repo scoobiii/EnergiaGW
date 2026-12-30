@@ -1,5 +1,8 @@
 package com.example
 
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
@@ -17,6 +20,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AccountTree
@@ -24,14 +28,16 @@ import androidx.compose.material.icons.filled.Dashboard
 import androidx.compose.material.icons.filled.Map
 import androidx.compose.material.icons.filled.Memory
 import androidx.compose.material.icons.filled.Storage
+import androidx.compose.material.icons.filled.Thermostat
 import androidx.compose.material.icons.outlined.AccountTree
 import androidx.compose.material.icons.outlined.Dashboard
 import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.Map
 import androidx.compose.material.icons.outlined.Storage
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Badge
+import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -54,6 +60,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
@@ -65,8 +72,15 @@ import com.example.dashboard.ui.screens.ArchitectureScreen
 import com.example.dashboard.ui.screens.InfraMapScreen
 import com.example.dashboard.ui.screens.OverviewScreen
 import com.example.dashboard.ui.screens.PipelinesDataScreen
+import com.example.harness.data.AuditReceiptExporter
+import com.example.harness.data.GlobalWarmEngine
+import com.example.harness.data.GlobalWarmInput
+import com.example.harness.data.GlobalWarmSnapshot
+import com.example.harness.model.QwenServerStatus
+import com.example.harness.ui.GlobalWarmSheet
 import com.example.harness.ui.HarnessAssistantSheet
 import com.example.ui.theme.MatrizBrTheme
+import com.example.ui.theme.StatusVerifiedGreen
 
 class MainActivity : ComponentActivity() {
 
@@ -102,8 +116,21 @@ private val navDestinations = listOf(
 @Composable
 private fun MatrizBrApp(viewModel: DashboardViewModel) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
+    val context = LocalContext.current
     val snackbarHostState = remember { SnackbarHostState() }
     var showAboutDialog by remember { mutableStateOf(false) }
+    var showGlobalWarmSheet by remember { mutableStateOf(false) }
+
+    val copyReceiptToClipboard: (GlobalWarmSnapshot) -> Unit = { snapshot ->
+        val (json, digest) = AuditReceiptExporter.buildReceiptJson(
+            snapshot = snapshot,
+            overpassEvidences = state.verificationHistory,
+            overallEthanolStatus = state.overallEthanolStatus.labelPt
+        )
+        val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+        clipboard.setPrimaryClip(ClipData.newPlainText("Matriz BR Audit Receipt", json))
+        viewModel.notifyMessage("Recibo SHA-256 copiado (${digest.take(12)}…)")
+    }
 
     LaunchedEffect(state.statusBannerMessage) {
         val message = state.statusBannerMessage ?: return@LaunchedEffect
@@ -165,6 +192,15 @@ private fun MatrizBrApp(viewModel: DashboardViewModel) {
         )
     }
 
+    if (showGlobalWarmSheet) {
+        GlobalWarmSheet(
+            auditCount = state.verificationHistory.size,
+            ethanolStatusLabel = state.overallEthanolStatus.labelPt,
+            onDismiss = { showGlobalWarmSheet = false },
+            onCopyReceipt = copyReceiptToClipboard
+        )
+    }
+
     if (state.showHarnessSheet) {
         HarnessAssistantSheet(
             endpoint = state.harnessEndpoint,
@@ -174,7 +210,14 @@ private fun MatrizBrApp(viewModel: DashboardViewModel) {
             onDismiss = viewModel::closeHarnessSheet,
             onEndpointChange = viewModel::updateHarnessEndpoint,
             onCheckConnection = viewModel::checkQwenServer,
-            onSubmitPrompt = viewModel::submitHarnessPrompt
+            onSubmitPrompt = viewModel::submitHarnessPrompt,
+            onOpenGlobalWarm = {
+                viewModel.closeHarnessSheet()
+                showGlobalWarmSheet = true
+            },
+            onCopyReceipt = {
+                copyReceiptToClipboard(GlobalWarmEngine.evaluate(GlobalWarmInput()))
+            }
         )
     }
 
@@ -185,19 +228,6 @@ private fun MatrizBrApp(viewModel: DashboardViewModel) {
             modifier = Modifier.fillMaxSize(),
             contentWindowInsets = WindowInsets.safeDrawing,
             snackbarHost = { SnackbarHost(hostState = snackbarHostState) },
-            floatingActionButton = {
-                FloatingActionButton(
-                    onClick = viewModel::openHarnessSheet,
-                    containerColor = MaterialTheme.colorScheme.primaryContainer,
-                    contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
-                    modifier = Modifier.testTag("harness_fab")
-                ) {
-                    Icon(
-                        imageVector = Icons.Filled.Memory,
-                        contentDescription = "Abrir Harness Qwen local"
-                    )
-                }
-            },
             topBar = {
                 TopAppBar(
                     title = {
@@ -212,6 +242,40 @@ private fun MatrizBrApp(viewModel: DashboardViewModel) {
                         )
                     },
                     actions = {
+                        IconButton(
+                            onClick = { showGlobalWarmSheet = true },
+                            modifier = Modifier.testTag("global_warm_btn")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Filled.Thermostat,
+                                contentDescription = "Abrir simulador ISO Global Warm 45 °C"
+                            )
+                        }
+                        IconButton(
+                            onClick = viewModel::openHarnessSheet,
+                            modifier = Modifier.testTag("harness_top_btn")
+                        ) {
+                            if (state.qwenServerStatus is QwenServerStatus.Online) {
+                                BadgedBox(
+                                    badge = {
+                                        Badge(
+                                            containerColor = StatusVerifiedGreen,
+                                            modifier = Modifier.size(9.dp)
+                                        )
+                                    }
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Filled.Memory,
+                                        contentDescription = "Abrir Harness Qwen local (online)"
+                                    )
+                                }
+                            } else {
+                                Icon(
+                                    imageVector = Icons.Filled.Memory,
+                                    contentDescription = "Abrir Harness Qwen local"
+                                )
+                            }
+                        }
                         IconButton(
                             onClick = { showAboutDialog = true },
                             modifier = Modifier.testTag("about_privacy_btn")
