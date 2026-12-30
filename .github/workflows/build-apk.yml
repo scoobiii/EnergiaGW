@@ -41,6 +41,11 @@ jobs:
               -dname "CN=Android Debug,O=Android,C=US"
           fi
 
+      - name: Run SI check and Python ETL unit tests
+        run: |
+          python3 scripts/test_router.py --suite si
+          PYTHONPATH=scripts python3 -m unittest discover -s scripts -p "test_*.py" -v
+
       - name: Run unit, Robolectric tests and 100% core coverage gate
         run: |
           chmod +x gradlew
