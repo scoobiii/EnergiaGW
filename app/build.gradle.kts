@@ -76,6 +76,12 @@ android {
           isIncludeNoLocationClasses = true
           excludes = listOf("jdk.internal.*")
         }
+        providers.environmentVariable("ROBOLECTRIC_REPO_URL").orNull
+          ?.takeIf { url -> url.isNotBlank() }
+          ?.let { repoUrl ->
+            it.systemProperty("robolectric.dependency.repo.url", repoUrl)
+            it.systemProperty("robolectric.dependency.repo.id", "google-maven-central")
+          }
       }
     }
   }

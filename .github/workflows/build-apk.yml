@@ -24,6 +24,17 @@ jobs:
           distribution: temurin
           java-version: '21'
 
+      - name: Cache Gradle and Robolectric SDK jars
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.m2/repository
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+          key: ${{ runner.os }}-gradle-robolectric-${{ hashFiles('**/*.gradle*', '**/libs.versions.toml', '**/gradle-wrapper.properties') }}
+          restore-keys: |
+            ${{ runner.os }}-gradle-robolectric-
+
       - name: Accept Android SDK licenses
         run: yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null 2>&1 || true
 
@@ -49,7 +60,20 @@ jobs:
       - name: Run unit, Robolectric tests and 100% core coverage gate
         run: |
           chmod +x gradlew
-          ./gradlew :app:testDebugUnitTest :app:jacocoCoreCoverageReport :app:jacocoCoreCoverageVerify --no-daemon
+          for attempt in 1 2 3; do
+            if [ "$attempt" -lt 3 ]; then
+              export ROBOLECTRIC_REPO_URL="https://maven-central.storage-download.googleapis.com/maven2/"
+            else
+              unset ROBOLECTRIC_REPO_URL
+            fi
+            echo "Attempt $attempt (ROBOLECTRIC_REPO_URL=${ROBOLECTRIC_REPO_URL:-default-maven-central})"
+            if ./gradlew :app:testDebugUnitTest :app:jacocoCoreCoverageReport :app:jacocoCoreCoverageVerify --no-daemon; then
+              exit 0
+            fi
+            echo "Attempt $attempt failed; waiting before retry..."
+            sleep 10
+          done
+          exit 1
 
       - name: Build Debug APK
         run: ./gradlew :app:assembleDebug --no-daemon
@@ -80,6 +104,7 @@ jobs:
           make_latest: "true"
           body: |
             Build automático gerado pelo GitHub Actions para instalação em Android.
+            Commit: `${{ github.sha }}`
             Verifique a integridade comparando o arquivo `matriz-br-debug.apk.sha256`.
           files: |
             dist/matriz-br-debug.apk
