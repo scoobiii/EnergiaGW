@@ -25,6 +25,7 @@ import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -38,6 +39,7 @@ import androidx.compose.ui.unit.dp
 import com.example.dashboard.ui.components.formatTimestampPtBr
 import com.example.energy_data_br.remote.AneelBdgdClient
 import com.example.energy_data_br.remote.AneelBdgdStatus
+import com.example.energy_data_br.remote.CkanPortalSource
 import com.example.ui.theme.StatusErrorRed
 import com.example.ui.theme.StatusVerifiedGreen
 
@@ -48,15 +50,13 @@ fun AneelBdgdCard(
     status: AneelBdgdStatus,
     onSelectQuery: (String) -> Unit,
     onFetch: (String) -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    selectedSource: CkanPortalSource = CkanPortalSource.ANEEL_BDGD,
+    onSelectSource: (CkanPortalSource) -> Unit = {}
 ) {
     val context = LocalContext.current
-    val presets = listOf(
-        "Enel SP" to "BDGD Enel_SP",
-        "Todas BDGD" to "BDGD",
-        "CPFL" to "BDGD CPFL",
-        "Cemig" to "BDGD Cemig"
-    )
+    val presets = AneelBdgdClient.presetsFor(selectedSource)
+    val dictionary = AneelBdgdClient.dictionaryFor(selectedSource)
     val accent = when (status) {
         is AneelBdgdStatus.Loaded -> StatusVerifiedGreen
         is AneelBdgdStatus.Error -> StatusErrorRed
@@ -82,24 +82,47 @@ fun AneelBdgdCard(
             ) {
                 Icon(
                     imageVector = Icons.Filled.Dataset,
-                    contentDescription = "BDGD ANEEL",
+                    contentDescription = "ANEEL e ONS CKAN",
                     tint = accent,
                     modifier = Modifier.size(20.dp)
                 )
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        text = "BDGD · ANEEL (Dados Abertos)",
+                        text = "ANEEL & ONS · API CKAN ao vivo",
                         style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
                         color = MaterialTheme.colorScheme.onSurface
                     )
                     Text(
-                        text = "Base oficial das distribuidoras (88/138 kV → 13,8 kV → trafos)",
+                        text = selectedSource.subtitlePt,
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
             }
 
+            // Source switcher: BDGD / SIGA / SIGET / ONS
+            FlowRow(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
+                CkanPortalSource.entries.forEach { src ->
+                    FilterChip(
+                        selected = selectedSource == src,
+                        onClick = { onSelectSource(src) },
+                        label = { Text(src.label, maxLines = 1, softWrap = false) },
+                        modifier = Modifier.testTag("ckan_source_${src.name.lowercase()}")
+                    )
+                }
+            }
+
+            Text(
+                text = selectedSource.titlePt,
+                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                color = MaterialTheme.colorScheme.primary
+            )
+
+            // Concessionária / ativo presets
             FlowRow(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
@@ -110,10 +133,21 @@ fun AneelBdgdCard(
                         selected = selectedQuery == query,
                         onClick = { onSelectQuery(query) },
                         label = { Text(label, maxLines = 1, softWrap = false) },
-                        modifier = Modifier.testTag("bdgd_preset_${label.lowercase().replace(" ", "_")}")
+                        modifier = Modifier.testTag("bdgd_preset_${label.lowercase().replace(" ", "_").replace("/", "_")}")
                     )
                 }
             }
+
+            // Free-text query for any concessionária, substation or line
+            OutlinedTextField(
+                value = selectedQuery,
+                onValueChange = onSelectQuery,
+                label = { Text("Filtro livre (ex.: Enel, ISA CTEEP, Copel, Anhanguera)") },
+                singleLine = true,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("ckan_query_input")
+            )
 
             FlowRow(
                 modifier = Modifier.fillMaxWidth(),
@@ -130,14 +164,14 @@ fun AneelBdgdCard(
                     } else {
                         Icon(Icons.Filled.Search, contentDescription = null, modifier = Modifier.size(16.dp))
                         Spacer(modifier = Modifier.width(6.dp))
-                        Text("Consultar ANEEL", maxLines = 1, softWrap = false)
+                        Text("Consultar ${selectedSource.label}", maxLines = 1, softWrap = false)
                     }
                 }
                 OutlinedButton(
                     onClick = {
                         runCatching {
                             context.startActivity(
-                                Intent(Intent.ACTION_VIEW, Uri.parse(AneelBdgdClient.PORTAL_ARCGIS_URL))
+                                Intent(Intent.ACTION_VIEW, Uri.parse(selectedSource.portalUrl))
                             )
                         }
                     },
@@ -145,29 +179,33 @@ fun AneelBdgdCard(
                 ) {
                     Icon(Icons.Filled.OpenInBrowser, contentDescription = null, modifier = Modifier.size(16.dp))
                     Spacer(modifier = Modifier.width(6.dp))
-                    Text("Portal ArcGIS", maxLines = 1, softWrap = false)
+                    Text(
+                        if (selectedSource == CkanPortalSource.ONS_REDE) "Portal ONS" else "Portal ANEEL",
+                        maxLines = 1,
+                        softWrap = false
+                    )
                 }
             }
 
             when (status) {
                 is AneelBdgdStatus.Idle -> Text(
-                    text = "Consulta ao vivo a API CKAN pública (dadosabertos.aneel.gov.br). Sem dados simulados.",
+                    text = "Consulta ao vivo em ${if (selectedSource == CkanPortalSource.ONS_REDE) "dados.ons.org.br" else "dadosabertos.aneel.gov.br"} (CKAN público). Sem dados simulados.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
                 is AneelBdgdStatus.Loading -> Text(
-                    text = "Consultando pacotes BDGD na API da ANEEL…",
+                    text = "Consultando pacotes ${selectedSource.label} via API CKAN…",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
                 is AneelBdgdStatus.Error -> Text(
-                    text = "Falha ao consultar ANEEL: ${status.reason}",
+                    text = "Falha ao consultar ${selectedSource.label}: ${status.reason}",
                     style = MaterialTheme.typography.bodySmall,
                     color = StatusErrorRed
                 )
                 is AneelBdgdStatus.Loaded -> {
                     Text(
-                        text = "${status.totalMatched} pacote(s) encontrado(s) para '${status.query}' · ${status.latencyMs} ms · ${formatTimestampPtBr(status.fetchedAtMillis)}",
+                        text = "${status.totalMatched} pacote(s) (${status.source.label}) para '${status.query}' · ${status.latencyMs} ms · ${formatTimestampPtBr(status.fetchedAtMillis)}",
                         style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
                         color = StatusVerifiedGreen
                     )
@@ -178,12 +216,12 @@ fun AneelBdgdCard(
                     )
                     if (status.packages.isEmpty()) {
                         Text(
-                            text = "Nenhum pacote retornado para este filtro. Tente 'Todas BDGD' ou abra o Portal ArcGIS.",
+                            text = "Nenhum pacote retornado para este filtro. Tente '${presets.first().first}' ou abra o portal oficial.",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     } else {
-                        status.packages.take(4).forEach { pkg ->
+                        status.packages.take(6).forEach { pkg ->
                             Surface(
                                 modifier = Modifier.fillMaxWidth(),
                                 shape = RoundedCornerShape(10.dp),
@@ -200,14 +238,23 @@ fun AneelBdgdCard(
                                         maxLines = 2,
                                         overflow = TextOverflow.Ellipsis
                                     )
-                                    pkg.resources.take(3).forEach { res ->
+                                    if (pkg.metadataModified.isNotBlank()) {
+                                        Text(
+                                            text = "Atualizado: ${pkg.metadataModified.take(10)}",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                    }
+                                    pkg.resources.take(4).forEach { res ->
+                                        val sizeLabel = AneelBdgdClient.formatBytes(res.sizeBytes)
+                                        val metaSuffix = if (sizeLabel != null) "(${res.format} · $sizeLabel)" else "(${res.format})"
                                         Row(
                                             modifier = Modifier.fillMaxWidth(),
                                             horizontalArrangement = Arrangement.SpaceBetween,
                                             verticalAlignment = Alignment.CenterVertically
                                         ) {
                                             Text(
-                                                text = "• ${res.name} (${res.format})",
+                                                text = "• ${res.name} $metaSuffix",
                                                 style = MaterialTheme.typography.labelSmall,
                                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                                                 maxLines = 1,
@@ -232,7 +279,7 @@ fun AneelBdgdCard(
                 }
             }
 
-            // Compact official BDGD layer dictionary
+            // Dynamic official layer/field dictionary for active source
             Surface(
                 modifier = Modifier.fillMaxWidth(),
                 shape = RoundedCornerShape(10.dp),
@@ -243,11 +290,11 @@ fun AneelBdgdCard(
                     verticalArrangement = Arrangement.spacedBy(3.dp)
                 ) {
                     Text(
-                        text = "Camadas oficiais da BDGD (formato .gdb — abrir no QGIS/GDAL/pandapower)",
+                        text = selectedSource.dictionaryTitle,
                         style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
                         color = MaterialTheme.colorScheme.onSurface
                     )
-                    AneelBdgdClient.coreLayers.forEach { layer ->
+                    dictionary.forEach { layer ->
                         Text(
                             text = "${layer.code}: ${layer.title} — ${layer.voltageRole}",
                             style = MaterialTheme.typography.labelSmall,

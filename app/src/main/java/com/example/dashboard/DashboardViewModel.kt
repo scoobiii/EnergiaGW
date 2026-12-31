@@ -19,6 +19,7 @@ import com.example.energy_data_br.model.VerificationSnapshot
 import com.example.energy_data_br.model.VerificationStatus
 import com.example.energy_data_br.remote.AneelBdgdClient
 import com.example.energy_data_br.remote.AneelBdgdStatus
+import com.example.energy_data_br.remote.CkanPortalSource
 import com.example.energy_data_br.remote.EnergyDataBrClient
 import com.example.energy_data_br.remote.EnergyDataBrServerStatus
 import com.example.energy_data_br.remote.SnapshotClient
@@ -115,7 +116,8 @@ data class DashboardUiState(
     val telemetryEvents: List<TelemetryEventRecord> = emptyList(),
     val githubDownloadsStatus: GitHubDownloadsStatus = GitHubDownloadsStatus.Idle,
     val cloudSyncStatus: CloudSyncStatus = CloudSyncStatus.Idle,
-    val aneelBdgdQuery: String = AneelBdgdClient.DEFAULT_QUERY,
+    val aneelCkanSource: CkanPortalSource = CkanPortalSource.ANEEL_BDGD,
+    val aneelBdgdQuery: String = CkanPortalSource.ANEEL_BDGD.defaultQuery,
     val aneelBdgdStatus: AneelBdgdStatus = AneelBdgdStatus.Idle
 ) {
     val latestBySpec: Map<String, VerificationSnapshot>
@@ -655,26 +657,45 @@ class DashboardViewModel(
         }
     }
 
+    fun selectAneelCkanSource(source: CkanPortalSource) {
+        _localState.update {
+            it.copy(
+                aneelCkanSource = source,
+                aneelBdgdQuery = source.defaultQuery,
+                aneelBdgdStatus = AneelBdgdStatus.Idle
+            )
+        }
+    }
+
     fun selectAneelBdgdQuery(query: String) {
         _localState.update { it.copy(aneelBdgdQuery = query) }
     }
 
-    fun fetchAneelBdgd(query: String = _localState.value.aneelBdgdQuery) {
+    fun fetchAneelBdgd(
+        query: String = _localState.value.aneelBdgdQuery,
+        source: CkanPortalSource = _localState.value.aneelCkanSource
+    ) {
         if (_localState.value.aneelBdgdStatus is AneelBdgdStatus.Loading) return
         viewModelScope.launch {
-            _localState.update { it.copy(aneelBdgdQuery = query, aneelBdgdStatus = AneelBdgdStatus.Loading) }
-            val result = aneelBdgdClient.searchPackages(query)
+            _localState.update {
+                it.copy(
+                    aneelCkanSource = source,
+                    aneelBdgdQuery = query,
+                    aneelBdgdStatus = AneelBdgdStatus.Loading
+                )
+            }
+            val result = aneelBdgdClient.searchPackages(query = query, source = source)
             _localState.update { it.copy(aneelBdgdStatus = result) }
             when (result) {
                 is AneelBdgdStatus.Loaded -> recordTelemetry(
                     category = TelemetryCategory.NETWORK,
-                    actionKey = "aneel_bdgd_search",
+                    actionKey = "ckan_search:${source.name.lowercase()}",
                     detail = "${result.totalMatched} pacote(s) para '$query'",
                     latencyMs = result.latencyMs
                 )
                 is AneelBdgdStatus.Error -> recordTelemetry(
                     category = TelemetryCategory.ERROR,
-                    actionKey = "aneel_bdgd_search",
+                    actionKey = "ckan_search:${source.name.lowercase()}",
                     detail = result.reason,
                     isError = true
                 )

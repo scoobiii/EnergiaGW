@@ -52,6 +52,7 @@ import com.example.energy_data_br.model.OverpassCheckSpec
 import com.example.energy_data_br.model.PipelineSegment
 import com.example.energy_data_br.model.VerificationSnapshot
 import com.example.energy_data_br.model.VerificationStatus
+import com.example.energy_data_br.remote.CkanPortalSource
 
 @Composable
 fun PipelinesDataScreen(
@@ -62,7 +63,8 @@ fun PipelinesDataScreen(
     modifier: Modifier = Modifier,
     onCheckSnapshot: () -> Unit = {},
     onSelectBdgdQuery: (String) -> Unit = {},
-    onFetchBdgd: (String) -> Unit = {}
+    onFetchBdgd: (String) -> Unit = {},
+    onSelectBdgdSource: (CkanPortalSource) -> Unit = {}
 ) {
     val topologyReport = remember(state.importedMexLayer, state.hubs, state.segments) {
         val mex = state.importedMexLayer
@@ -155,13 +157,15 @@ fun PipelinesDataScreen(
                 GridStressAuditCard(report = topologyReport)
             }
 
-            // Live ANEEL BDGD Open Data CKAN lookup + layer dictionary
+            // Live ANEEL (BDGD/SIGA/SIGET) + ONS Open Data CKAN lookup
             item {
                 AneelBdgdCard(
                     selectedQuery = state.aneelBdgdQuery,
                     status = state.aneelBdgdStatus,
                     onSelectQuery = onSelectBdgdQuery,
-                    onFetch = onFetchBdgd
+                    onFetch = onFetchBdgd,
+                    selectedSource = state.aneelCkanSource,
+                    onSelectSource = onSelectBdgdSource
                 )
             }
 

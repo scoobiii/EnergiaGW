@@ -248,7 +248,8 @@ fun MapLibreThreeLayerView(
                 MapLegendDot(color = Color(0xFFC084FC), label = "OIM ≥300 kV / SE")
                 MapLegendDot(color = Color(0xFFEF4444), label = "OIM 220–245 kV")
                 MapLegendDot(color = Color(0xFFEAB308), label = "OIM 88–138 kV")
-                MapLegendDot(color = StatusVerifiedGreen, label = "OIM Usinas / <80 kV")
+                MapLegendDot(color = StatusVerifiedGreen, label = "OIM Usinas / 13,8 kV")
+                MapLegendDot(color = Color(0xFF06B6D4), label = "Cabine 440/380/220 V (BDGD)")
                 MapLegendDot(color = GridBlue500, label = "OIM Óleo/Gás")
                 MapLegendDot(color = Color(0xFFA78BFA), label = "OIM Outros")
                 MapLegendDot(color = EthanolAmber600, label = "Logum (${state.hubs.size} nós)")
@@ -1063,7 +1064,7 @@ private fun buildMapLibreHtml(
             if (p.output) parts.push(String(p.output));
             metaEl.textContent = parts.length ? parts.join(' · ') : 'Sem tensão/operador no OSM';
             const noteEl = document.createElement('small');
-            noteEl.textContent = 'OSM/OIM colaborativo. Alimentador 13,8 kV / capacidade real exige BDGD ANEEL ou ONS.';
+            noteEl.textContent = 'OSM/OIM colaborativo. Alimentador 13,8 kV → cabine 440/380/220 V e MVA real exigem BDGD ANEEL, SIGET ou ONS.';
             wrap.appendChild(titleEl);
             wrap.appendChild(metaEl);
             wrap.appendChild(noteEl);

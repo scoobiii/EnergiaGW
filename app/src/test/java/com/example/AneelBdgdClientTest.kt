@@ -5,6 +5,8 @@ import com.example.energy_data_br.remote.AneelBdgdStatus
 import com.example.energy_data_br.remote.BdgdLayerSpec
 import com.example.energy_data_br.remote.BdgdPackageSummary
 import com.example.energy_data_br.remote.BdgdResourceItem
+import com.example.energy_data_br.remote.CkanPortalSource
+import com.example.energy_data_br.remote.VoltageChainStage
 import com.sun.net.httpserver.HttpServer
 import kotlinx.coroutines.test.runTest
 import okhttp3.OkHttpClient
@@ -26,10 +28,11 @@ import java.net.InetSocketAddress
 class AneelBdgdClientTest {
 
     @Test
-    fun companionConstantsAndUrlBuilder() {
+    fun companionConstantsSourcesAndDictionaries() {
         assertEquals("https://dadosabertos-aneel.opendata.arcgis.com", AneelBdgdClient.PORTAL_ARCGIS_URL)
         assertEquals("BDGD Enel_SP", AneelBdgdClient.DEFAULT_QUERY)
         assertTrue(AneelBdgdClient.CKAN_BASE_URL.startsWith("https://dadosabertos.aneel.gov.br/"))
+        assertTrue(AneelBdgdClient.ONS_CKAN_BASE_URL.startsWith("https://dados.ons.org.br/"))
 
         val layers: List<BdgdLayerSpec> = AneelBdgdClient.coreLayers
         assertEquals(6, layers.size)
@@ -38,6 +41,37 @@ class AneelBdgdClientTest {
             layers.map { it.code }.toSet()
         )
         assertTrue(layers.all { it.title.isNotBlank() && it.voltageRole.isNotBlank() })
+
+        // Verify all 4 CKAN sources, presets, dictionaries, and metadata properties
+        CkanPortalSource.entries.forEach { src ->
+            assertTrue(src.label.isNotBlank())
+            assertTrue(src.titlePt.isNotBlank())
+            assertTrue(src.subtitlePt.isNotBlank())
+            assertTrue(src.baseUrl.startsWith("https://"))
+            assertTrue(src.portalUrl.startsWith("https://"))
+            assertTrue(src.defaultQuery.isNotBlank())
+            assertTrue(src.dictionaryTitle.isNotBlank())
+            val presets = AneelBdgdClient.presetsFor(src)
+            assertTrue(presets.isNotEmpty())
+            val dict = AneelBdgdClient.dictionaryFor(src)
+            assertTrue(dict.isNotEmpty())
+            assertTrue(dict.all { it.code.isNotBlank() && it.title.isNotBlank() && it.voltageRole.isNotBlank() })
+        }
+
+        // Verify 6-stage ONS -> 88 kV -> 13,8 kV -> 440/380/220 V voltage hierarchy
+        val stages: List<VoltageChainStage> = AneelBdgdClient.voltageChainStages
+        assertEquals(6, stages.size)
+        assertTrue(stages.first().level.contains("500"))
+        assertTrue(stages.last().level.contains("440 / 380 / 220 V"))
+        assertTrue(stages.all { it.role.isNotBlank() && it.operatorAndSource.isNotBlank() && it.colorHex != 0L })
+
+        // formatBytes coverage
+        assertNull(AneelBdgdClient.formatBytes(null))
+        assertNull(AneelBdgdClient.formatBytes(0L))
+        assertNull(AneelBdgdClient.formatBytes(-10L))
+        assertEquals("512 B", AneelBdgdClient.formatBytes(512L))
+        assertEquals("2 KB", AneelBdgdClient.formatBytes(2048L))
+        assertEquals("1.5 MB", AneelBdgdClient.formatBytes(1_572_864L))
 
         val defaultUrl = AneelBdgdClient.buildSearchUrl("  BDGD Enel_SP  ")
         assertTrue(defaultUrl.startsWith("${AneelBdgdClient.CKAN_BASE_URL}?q=BDGD+Enel_SP&rows=8"))
@@ -54,9 +88,9 @@ class AneelBdgdClientTest {
         val client = AneelBdgdClient()
 
         assertTrue(client.parseCkanResponse("q", "not-json", 10L).isFailure)
-        assertTrue(client.parseCkanResponse("q", """{"success":false}""", 10L).isFailure)
-        assertTrue(client.parseCkanResponse("q", """{"success":true}""", 10L).isFailure)
-        assertTrue(client.parseCkanResponse("q", """{"success":true,"result":{"count":0}}""", 10L).isFailure)
+        assertTrue(client.parseCkanResponse("q", """{"success":false}""", 10L, CkanPortalSource.ANEEL_SIGA).isFailure)
+        assertTrue(client.parseCkanResponse("q", """{"success":true}""", 10L, CkanPortalSource.ANEEL_SIGET).isFailure)
+        assertTrue(client.parseCkanResponse("q", """{"success":true,"result":{"count":0}}""", 10L, CkanPortalSource.ONS_REDE).isFailure)
 
         val richPayload = """
             {
@@ -105,8 +139,9 @@ class AneelBdgdClientTest {
             }
         """.trimIndent()
 
-        val loaded = client.parseCkanResponse("BDGD Enel_SP", richPayload, 42L).getOrThrow()
+        val loaded = client.parseCkanResponse("BDGD Enel_SP", richPayload, 42L, CkanPortalSource.ANEEL_SIGET).getOrThrow()
         assertEquals("BDGD Enel_SP", loaded.query)
+        assertEquals(CkanPortalSource.ANEEL_SIGET, loaded.source)
         assertEquals(3, loaded.totalMatched)
         assertEquals(42L, loaded.latencyMs)
         assertEquals(64, loaded.payloadSha256.length)
@@ -136,7 +171,7 @@ class AneelBdgdClientTest {
 
         val secondPkg = loaded.packages[1]
         assertEquals("fallback-id", secondPkg.id)
-        assertEquals("Pacote BDGD", secondPkg.title)
+        assertEquals("Pacote SIGET", secondPkg.title)
         assertTrue(secondPkg.resources.isEmpty())
     }
 
@@ -155,8 +190,8 @@ class AneelBdgdClientTest {
                     "count": 1,
                     "results": [
                       {
-                        "name": "bdgd-test",
-                        "title": "BDGD Teste Loopback",
+                        "name": "siga-test",
+                        "title": "SIGA Teste Loopback",
                         "metadata_modified": "2026-12-30T00:00:00",
                         "resources": [
                           {
@@ -185,30 +220,34 @@ class AneelBdgdClientTest {
             val client = AneelBdgdClient()
 
             // Verify sealed interface singletons
-            assertTrue(AneelBdgdStatus.Idle is AneelBdgdStatus)
-            assertTrue(AneelBdgdStatus.Loading is AneelBdgdStatus)
+            assertEquals(AneelBdgdStatus.Idle, AneelBdgdStatus.Idle)
+            assertEquals(AneelBdgdStatus.Loading, AneelBdgdStatus.Loading)
 
             // Rejected non-HTTPS / non-loopback endpoint
-            val rejected = client.searchPackages(query = "BDGD", baseUrl = "http://example.com/api")
+            val rejected = client.searchPackages(query = "SIGA", baseUrl = "http://example.com/api", source = CkanPortalSource.ANEEL_SIGA)
             assertTrue(rejected is AneelBdgdStatus.Error)
             assertTrue((rejected as AneelBdgdStatus.Error).reason.contains("rejeitada"))
 
-            // Blank query falls back to DEFAULT_QUERY
-            val ok = client.searchPackages(query = "   ", baseUrl = "http://127.0.0.1:$port/ok")
-            assertTrue(ok is AneelBdgdStatus.Loaded)
-            assertEquals("BDGD Enel_SP", (ok as AneelBdgdStatus.Loaded).query)
-            assertTrue(lastQuery.contains("q=BDGD+Enel_SP"))
-            assertEquals(1, ok.packages.size)
+            // Blank query falls back to source.defaultQuery
+            val okSiga = client.searchPackages(query = "   ", baseUrl = "http://127.0.0.1:$port/ok", source = CkanPortalSource.ANEEL_SIGA)
+            assertTrue(okSiga is AneelBdgdStatus.Loaded)
+            assertEquals("SIGA", (okSiga as AneelBdgdStatus.Loaded).query)
+            assertEquals(CkanPortalSource.ANEEL_SIGA, okSiga.source)
+            assertTrue(lastQuery.contains("q=SIGA"))
+            assertEquals(1, okSiga.packages.size)
 
-            // HTTP 500 error
-            val httpErr = client.searchPackages(query = "CPFL", baseUrl = "http://127.0.0.1:$port/err500")
+            // HTTP 500 error for ONS
+            val httpErr = client.searchPackages(query = "subestacao", baseUrl = "http://127.0.0.1:$port/err500", source = CkanPortalSource.ONS_REDE)
             assertTrue(httpErr is AneelBdgdStatus.Error)
             assertTrue((httpErr as AneelBdgdStatus.Error).reason.contains("HTTP 500"))
+            assertTrue(httpErr.reason.contains("ONS"))
 
-            // Default args via offline OkHttp interceptor (HTTP 503)
+            // Default args via offline OkHttp interceptor (HTTP 503) — also exercises baseUrl == null -> source.baseUrl
+            var requestedHost = ""
             val interceptorClient = AneelBdgdClient(
                 httpClient = OkHttpClient.Builder()
                     .addInterceptor { chain ->
+                        requestedHost = chain.request().url.host
                         Response.Builder()
                             .request(chain.request())
                             .protocol(Protocol.HTTP_1_1)
@@ -221,7 +260,11 @@ class AneelBdgdClientTest {
             )
             val defaultResult = interceptorClient.searchPackages()
             assertTrue(defaultResult is AneelBdgdStatus.Error)
-            assertTrue((defaultResult as AneelBdgdStatus.Error).reason.contains("HTTP 503"))
+            assertEquals("dadosabertos.aneel.gov.br", requestedHost)
+
+            val onsResult = interceptorClient.searchPackages(query = "subestacao", source = CkanPortalSource.ONS_REDE)
+            assertTrue(onsResult is AneelBdgdStatus.Error)
+            assertEquals("dados.ons.org.br", requestedHost)
 
             // IOException without message exercises fallback simpleName branch
             val nullMsgClient = AneelBdgdClient(

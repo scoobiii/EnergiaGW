@@ -88,6 +88,9 @@ import com.example.energy_data_br.data.EnergyCatalog
 import com.example.energy_data_br.model.GeoPoint
 import com.example.energy_data_br.model.OimLayer
 import com.example.energy_data_br.model.VerificationStatus
+import com.example.energy_data_br.remote.AneelBdgdClient
+import androidx.compose.material.icons.filled.ExpandLess
+import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.Info
 import com.example.ui.theme.EthanolAmber600
 import com.example.ui.theme.GridBlue500
@@ -207,6 +210,7 @@ fun InfraMapScreen(
                 selectedLayer = state.selectedOimLayer,
                 onSelectOimLayer = onSelectOimLayer,
                 onSwitchToMapLibre = { onMapModeChange(MapMode.MAPLIBRE_3_LAYERS) },
+                onSwitchToSinOns = { onMapModeChange(MapMode.SIN_ONS) },
                 onOpenDataAudit = onOpenDataAudit,
                 modifier = Modifier.weight(1f)
             )
@@ -629,6 +633,7 @@ private fun OpenInfraMapWebView(
     selectedLayer: OimLayer,
     onSelectOimLayer: (OimLayer) -> Unit,
     onSwitchToMapLibre: () -> Unit,
+    onSwitchToSinOns: () -> Unit,
     onOpenDataAudit: () -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -723,7 +728,10 @@ private fun OpenInfraMapWebView(
         }
 
         if (selectedLayer == OimLayer.POWER || focusHash == EnergyCatalog.OPENINFRAMAP_ANHANGUERA_HASH) {
-            VoltageHierarchyCard(onOpenBdgd = onOpenDataAudit)
+            VoltageHierarchyCard(
+                onOpenBdgd = onOpenDataAudit,
+                onOpenSinOns = onSwitchToSinOns
+            )
         }
 
         Row(
@@ -873,8 +881,14 @@ private fun OpenInfraMapWebView(
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun VoltageHierarchyCard(onOpenBdgd: () -> Unit = {}) {
+private fun VoltageHierarchyCard(
+    onOpenBdgd: () -> Unit = {},
+    onOpenSinOns: (() -> Unit)? = null,
+    initiallyExpanded: Boolean = true
+) {
+    var expanded by remember { mutableStateOf(initiallyExpanded) }
     Surface(
         modifier = Modifier
             .fillMaxWidth()
@@ -885,34 +899,88 @@ private fun VoltageHierarchyCard(onOpenBdgd: () -> Unit = {}) {
     ) {
         Column(
             modifier = Modifier.padding(10.dp),
-            verticalArrangement = Arrangement.spacedBy(3.dp)
+            verticalArrangement = Arrangement.spacedBy(5.dp)
         ) {
-            Text(
-                text = "Por que o 88 kV não mostra a cabine de 13,8 kV?",
-                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
-                color = MaterialTheme.colorScheme.onSurface
-            )
-            Text(
-                text = "1) 345/230 kV (SIN / ISA CTEEP, ex.: SE Anhanguera) → rebaixa para 88 kV (subtransmissão Enel SP).",
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-            Text(
-                text = "2) ETD da Enel SP (88 → 13,8 kV) → alimenta a rede primária de média tensão da rua.",
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-            Text(
-                text = "3) Cabine primária (cliente, 13,8 kV → 380/220 V): o alimentador exato e a capacidade não constam no OSM/OIM (exigem BDGD ANEEL ou carta de viabilidade Enel).",
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-            Spacer(modifier = Modifier.height(4.dp))
-            OutlinedButton(
-                onClick = onOpenBdgd,
-                modifier = Modifier.testTag("voltage_open_bdgd_btn")
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clickable { expanded = !expanded },
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
             ) {
-                Text("Consultar BDGD ANEEL em Dados", maxLines = 1, softWrap = false)
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = "Topologia ONS → 88 kV → 13,8 kV → 440/380/220 V",
+                        style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+                    Text(
+                        text = "Cadeia de rebaixamento e base oficial de cada nível",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+                Icon(
+                    imageVector = if (expanded) Icons.Filled.ExpandLess else Icons.Filled.ExpandMore,
+                    contentDescription = if (expanded) "Recolher topologia" else "Expandir topologia",
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.size(20.dp)
+                )
+            }
+
+            if (expanded) {
+                AneelBdgdClient.voltageChainStages.forEachIndexed { idx, stage ->
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.Top
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .padding(top = 5.dp)
+                                .size(10.dp)
+                                .clip(RoundedCornerShape(5.dp))
+                                .background(Color(stage.colorHex))
+                        )
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "${idx + 1}) ${stage.level}",
+                                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
+                            Text(
+                                text = stage.role,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                            Text(
+                                text = "Fonte: ${stage.operatorAndSource}",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.secondary
+                            )
+                        }
+                    }
+                }
+                Spacer(modifier = Modifier.height(2.dp))
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    OutlinedButton(
+                        onClick = onOpenBdgd,
+                        modifier = Modifier.testTag("voltage_open_bdgd_btn")
+                    ) {
+                        Text("Consultar BDGD/SIGET/ONS", maxLines = 1, softWrap = false)
+                    }
+                    if (onOpenSinOns != null) {
+                        OutlinedButton(
+                            onClick = onOpenSinOns,
+                            modifier = Modifier.testTag("voltage_open_sin_btn")
+                        ) {
+                            Text("Ver SIN Maps", maxLines = 1, softWrap = false)
+                        }
+                    }
+                }
             }
         }
     }
@@ -956,6 +1024,11 @@ private fun SinOnsWebView(
                 )
             }
         }
+
+        VoltageHierarchyCard(
+            onOpenBdgd = onOpenDataAudit,
+            initiallyExpanded = false
+        )
 
         Row(
             modifier = Modifier

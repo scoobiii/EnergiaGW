@@ -592,7 +592,8 @@ private fun MatrizBrApp(
                             onClearHistory = viewModel::clearVerificationCache,
                             onCheckSnapshot = viewModel::checkRemoteSnapshot,
                             onSelectBdgdQuery = viewModel::selectAneelBdgdQuery,
-                            onFetchBdgd = viewModel::fetchAneelBdgd
+                            onFetchBdgd = { viewModel.fetchAneelBdgd(it) },
+                            onSelectBdgdSource = viewModel::selectAneelCkanSource
                         )
                         DashboardTab.ARCHITECTURE -> ArchitectureScreen(
                             state = state,
