@@ -19,6 +19,8 @@ import com.example.energy_data_br.model.VerificationSnapshot
 import com.example.energy_data_br.model.VerificationStatus
 import com.example.energy_data_br.remote.EnergyDataBrClient
 import com.example.energy_data_br.remote.EnergyDataBrServerStatus
+import com.example.energy_data_br.remote.SnapshotClient
+import com.example.energy_data_br.remote.SnapshotManifestStatus
 import com.example.energy_data_br.repository.EnergyDataRepository
 import com.example.harness.data.HarnessKnowledgeBase
 import com.example.harness.model.HarnessActionType
@@ -91,7 +93,8 @@ data class DashboardUiState(
     val isHarnessQuerying: Boolean = false,
     val harnessMessages: List<HarnessMessage> = emptyList(),
     val energyDataEndpoint: String = EnergyDataBrClient.DEFAULT_BASE_URL,
-    val energyDataStatus: EnergyDataBrServerStatus = EnergyDataBrServerStatus.Unknown
+    val energyDataStatus: EnergyDataBrServerStatus = EnergyDataBrServerStatus.Unknown,
+    val snapshotManifestStatus: SnapshotManifestStatus = SnapshotManifestStatus.Unknown
 ) {
     val latestBySpec: Map<String, VerificationSnapshot>
         get() = verificationHistory.groupBy { it.specId }
@@ -123,7 +126,8 @@ class DashboardViewModel(
     application: Application,
     private val repository: EnergyDataRepository,
     private val qwenClient: QwenLocalClient = QwenLocalClient(),
-    private val energyDataBrClient: EnergyDataBrClient = EnergyDataBrClient()
+    private val energyDataBrClient: EnergyDataBrClient = EnergyDataBrClient(),
+    private val snapshotClient: SnapshotClient = SnapshotClient()
 ) : AndroidViewModel(application) {
 
     constructor(application: Application) : this(
@@ -132,7 +136,8 @@ class DashboardViewModel(
             verificationDao = EnergyDatabase.getInstance(application).verificationDao()
         ),
         qwenClient = QwenLocalClient(),
-        energyDataBrClient = EnergyDataBrClient()
+        energyDataBrClient = EnergyDataBrClient(),
+        snapshotClient = SnapshotClient()
     )
 
     private val _localState = MutableStateFlow(DashboardUiState())
@@ -344,6 +349,14 @@ class DashboardViewModel(
             _localState.update { it.copy(energyDataStatus = EnergyDataBrServerStatus.Checking) }
             val status = energyDataBrClient.checkHealth(endpoint)
             _localState.update { it.copy(energyDataStatus = status) }
+        }
+    }
+
+    fun checkRemoteSnapshot() {
+        viewModelScope.launch {
+            _localState.update { it.copy(snapshotManifestStatus = SnapshotManifestStatus.Checking) }
+            val status = snapshotClient.fetchManifest()
+            _localState.update { it.copy(snapshotManifestStatus = status) }
         }
     }
 

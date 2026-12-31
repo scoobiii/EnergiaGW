@@ -118,6 +118,10 @@ object HarnessDeterministicRouter {
             p.contains("uberaba") -> "uberaba"
             p.contains("guararema") -> "guararema"
             p.contains("guarulhos") -> "guarulhos"
+            p.contains("barueri") -> "barueri"
+            p.contains("sao caetano") || p.contains("scs") -> "sao_caetano_do_sul"
+            p.contains("sao jose") || p.contains("sjc") -> "sao_jose_dos_campos"
+            p.contains("maua") -> "maua"
             p.contains("caxias") || p.contains("duque de caxias") -> "rio_caxias"
             else -> null
         }

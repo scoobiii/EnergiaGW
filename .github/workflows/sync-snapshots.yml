@@ -1,0 +1,48 @@
+name: Sync Energy Snapshots
+
+on:
+  schedule:
+    - cron: '0 6 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  sync-snapshots:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Build lightweight snapshots with SHA-256 manifest
+        run: |
+          python3 scripts/build_snapshot.py --out-dir dist/snapshots
+          python3 scripts/build_snapshot.py --out-dir dist/snapshots --verify
+
+      - name: Upload snapshot artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: matriz-br-snapshots
+          path: dist/snapshots/*
+          retention-days: 30
+
+      - name: Publish snapshots to GitHub Release (snapshots)
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: snapshots
+          name: Matriz BR Snapshots (manifest + SHA-256)
+          prerelease: true
+          make_latest: "false"
+          body: |
+            Snapshots leves gerados automaticamente fora do celular (UTC).
+            Verifique a integridade via `manifest.json` e arquivos `.sha256`.
+            Camadas OSM são `UNVERIFIED` (ODbL 1.0); catálogos ANEEL são metadados oficiais públicos.
+            Commit do ETL: `${{ github.sha }}`
+          files: dist/snapshots/*

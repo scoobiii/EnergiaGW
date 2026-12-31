@@ -376,13 +376,15 @@ private fun MatrizBrApp(viewModel: DashboardViewModel) {
                             onBuildExportGeoJson = viewModel::buildExportGeoJson,
                             onNotify = viewModel::notifyMessage,
                             onSelectHub = viewModel::selectHub,
-                            onSelectOimLayer = viewModel::selectOimLayer
+                            onSelectOimLayer = viewModel::selectOimLayer,
+                            onOpenDataAudit = { viewModel.selectTab(DashboardTab.DATA) }
                         )
                         DashboardTab.DATA -> PipelinesDataScreen(
                             state = state,
                             onRunCheck = viewModel::runSingleCheck,
                             onRunAll = viewModel::runFullOsmAudit,
-                            onClearHistory = viewModel::clearVerificationCache
+                            onClearHistory = viewModel::clearVerificationCache,
+                            onCheckSnapshot = viewModel::checkRemoteSnapshot
                         )
                         DashboardTab.ARCHITECTURE -> ArchitectureScreen(
                             state = state,

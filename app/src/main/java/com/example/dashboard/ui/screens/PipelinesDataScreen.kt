@@ -33,6 +33,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
@@ -46,6 +47,7 @@ import com.example.dashboard.ui.components.RepoTagChip
 import com.example.dashboard.ui.components.StatusPill
 import com.example.dashboard.ui.components.formatTimestampPtBr
 import com.example.energy_data_br.data.EnergyCatalog
+import com.example.energy_data_br.graph.GridTopologyAnalyzer
 import com.example.energy_data_br.model.OverpassCheckSpec
 import com.example.energy_data_br.model.PipelineSegment
 import com.example.energy_data_br.model.VerificationSnapshot
@@ -57,8 +59,18 @@ fun PipelinesDataScreen(
     onRunCheck: (OverpassCheckSpec) -> Unit,
     onRunAll: () -> Unit,
     onClearHistory: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    onCheckSnapshot: () -> Unit = {}
 ) {
+    val topologyReport = remember(state.importedMexLayer, state.hubs, state.segments) {
+        val mex = state.importedMexLayer
+        if (mex != null) {
+            GridTopologyAnalyzer.analyzeGeoJson(mex.rawGeoJson, "GeoJSON MEx: ${mex.fileName}")
+                .getOrElse { GridTopologyAnalyzer.analyzePipelineCatalog(state.hubs, state.segments) }
+        } else {
+            GridTopologyAnalyzer.analyzePipelineCatalog(state.hubs, state.segments)
+        }
+    }
     Box(
         modifier = modifier.fillMaxSize(),
         contentAlignment = Alignment.TopCenter
@@ -126,6 +138,19 @@ fun PipelinesDataScreen(
             // Measured empirical snapshot from ~/energy-data-br infra.buscar("duto")
             item {
                 MeasuredDutoAuditCard()
+            }
+
+            // Off-phone scheduled snapshot manifest (SHA-256)
+            item {
+                SnapshotManifestCard(
+                    status = state.snapshotManifestStatus,
+                    onCheckSnapshot = onCheckSnapshot
+                )
+            }
+
+            // Deterministic topology stress test (Tarjan + N-1) + BDGD/pandapower readiness
+            item {
+                GridStressAuditCard(report = topologyReport)
             }
 
             // Overpass query specs

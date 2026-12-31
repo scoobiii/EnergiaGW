@@ -38,7 +38,8 @@ data class PipelineHub(
     val state: String,
     val coordinate: GeoPoint,
     val hubType: InfraHubType,
-    val notes: String
+    val notes: String,
+    val isExpansion: Boolean = false
 )
 
 data class PipelineSegment(
@@ -53,7 +54,8 @@ data class PipelineSegment(
     val segmentType: String,
     val sourceCitation: String,
     val status: VerificationStatus,
-    val osmCheckNote: String
+    val osmCheckNote: String,
+    val isExpansion: Boolean = false
 )
 
 data class OverpassCheckSpec(
@@ -131,9 +133,14 @@ data class OsmRegexFinding(
     val isFalsePositive: Boolean = false
 )
 
-enum class OimLayer(val hashSuffix: String, val labelPt: String) {
+enum class OimLayer(
+    val hashSuffix: String,
+    val labelPt: String,
+    val isNativeOim: Boolean = true
+) {
     POWER("power", "Energia"),
     OIL_GAS("oil_gas", "Dutos / Óleo & Gás"),
+    ETHANOL("ethanol_local", "Alcooldutos", isNativeOim = false),
     TELECOM("telecoms", "Telecom"),
     WATER("water", "Água")
 }

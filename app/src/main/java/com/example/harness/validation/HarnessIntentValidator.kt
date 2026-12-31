@@ -177,6 +177,10 @@ object HarnessIntentValidator {
                 target.contains("uberaba") -> "uberaba"
                 target.contains("guararema") -> "guararema"
                 target.contains("guarulhos") -> "guarulhos"
+                target.contains("barueri") -> "barueri"
+                target.contains("sao caetano") || target.contains("scs") -> "sao_caetano_do_sul"
+                target.contains("sao jose") || target.contains("sjc") -> "sao_jose_dos_campos"
+                target.contains("maua") -> "maua"
                 target.contains("caxias") || target.contains("rio") -> "rio_caxias"
                 else -> null
             }

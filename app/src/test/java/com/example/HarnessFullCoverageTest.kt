@@ -38,6 +38,12 @@ class HarnessFullCoverageTest {
 
         assertEquals("guararema", HarnessDeterministicRouter.routeOrNull("focar guararema")?.target)
         assertEquals("guarulhos", HarnessDeterministicRouter.routeOrNull("focar guarulhos")?.target)
+        assertEquals("barueri", HarnessDeterministicRouter.routeOrNull("focar barueri")?.target)
+        assertEquals("sao_caetano_do_sul", HarnessDeterministicRouter.routeOrNull("focar são caetano do sul")?.target)
+        assertEquals("sao_caetano_do_sul", HarnessDeterministicRouter.routeOrNull("focar scs")?.target)
+        assertEquals("sao_jose_dos_campos", HarnessDeterministicRouter.routeOrNull("focar são josé dos campos")?.target)
+        assertEquals("sao_jose_dos_campos", HarnessDeterministicRouter.routeOrNull("focar sjc")?.target)
+        assertEquals("maua", HarnessDeterministicRouter.routeOrNull("focar mauá")?.target)
         assertEquals("rio_caxias", HarnessDeterministicRouter.routeOrNull("focar duque de caxias")?.target)
 
         assertEquals(true, HarnessDeterministicRouter.routeOrNull("ativar satélite")?.enabled)
@@ -84,6 +90,12 @@ class HarnessFullCoverageTest {
             """{"action":"FOCUS_HUB","target":"uberaba"}""" to "uberaba",
             """{"action":"FOCUS_HUB","target":"guararema"}""" to "guararema",
             """{"action":"FOCUS_HUB","target":"guarulhos"}""" to "guarulhos",
+            """{"action":"FOCUS_HUB","target":"barueri"}""" to "barueri",
+            """{"action":"FOCUS_HUB","target":"sao caetano"}""" to "sao_caetano_do_sul",
+            """{"action":"FOCUS_HUB","target":"scs"}""" to "sao_caetano_do_sul",
+            """{"action":"FOCUS_HUB","target":"sao jose"}""" to "sao_jose_dos_campos",
+            """{"action":"FOCUS_HUB","target":"sjc"}""" to "sao_jose_dos_campos",
+            """{"action":"FOCUS_HUB","target":"maua"}""" to "maua",
             """{"action":"FOCUS_HUB","target":"caxias"}""" to "rio_caxias",
             """{"action":"RUN_OVERPASS_CHECK","target":"auditoria"}""" to "all",
             """{"action":"RUN_OVERPASS_CHECK","target":"alcoolduto"}""" to "osm_description_alcoolduto",

@@ -19,10 +19,13 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -75,8 +78,13 @@ import androidx.compose.ui.viewinterop.AndroidView
 import com.example.R
 import com.example.dashboard.DashboardUiState
 import com.example.dashboard.MapBasemap
+import androidx.compose.ui.graphics.Color
 import com.example.energy_data_br.data.EnergyCatalog
 import com.example.energy_data_br.data.GeoJsonTools
+import com.example.ui.theme.EthanolAmber600
+import com.example.ui.theme.GridBlue500
+import com.example.ui.theme.StatusErrorRed
+import com.example.ui.theme.StatusVerifiedGreen
 
 /**
  * Integração nativa MapLibre GL JS (MVT/PBF) sem iframe:
@@ -89,6 +97,7 @@ import com.example.energy_data_br.data.GeoJsonTools
  *      2) Energy Data BR -> terminais e linhas de referência pública (exportável em GeoJSON)
  *      3) Planejamento MEx -> vazia até o usuário importar um arquivo GeoJSON real via SAF (sem permissão ampla)
  */
+@OptIn(ExperimentalLayoutApi::class)
 @SuppressLint("SetJavaScriptEnabled")
 @Composable
 fun MapLibreThreeLayerView(
@@ -195,25 +204,23 @@ fun MapLibreThreeLayerView(
             }
         }
 
-        // 3 independent layer controls + SAF import/export
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .horizontalScroll(rememberScrollState()),
+        // All 3 layer chips always visible without horizontal cutoff
+        FlowRow(
+            modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalAlignment = Alignment.CenterVertically
+            verticalArrangement = Arrangement.spacedBy(4.dp)
         ) {
             FilterChip(
                 selected = state.mlShowOpenInfraMap,
                 onClick = onToggleOpenInfraMap,
-                label = { Text("OpenInfraMap", maxLines = 1, softWrap = false) },
+                label = { Text("OIM (Energia/Dutos)", maxLines = 1, softWrap = false) },
                 leadingIcon = { Icon(Icons.Filled.Bolt, contentDescription = null, modifier = Modifier.size(16.dp)) },
                 modifier = Modifier.testTag("ml_toggle_oim")
             )
             FilterChip(
                 selected = state.mlShowEnergyDataBr,
                 onClick = onToggleEnergyDataBr,
-                label = { Text("Energy Data BR", maxLines = 1, softWrap = false) },
+                label = { Text("Alcooldutos (Ref.)", maxLines = 1, softWrap = false) },
                 leadingIcon = { Icon(Icons.Filled.Route, contentDescription = null, modifier = Modifier.size(16.dp)) },
                 modifier = Modifier.testTag("ml_toggle_energy_data_br")
             )
@@ -224,6 +231,37 @@ fun MapLibreThreeLayerView(
                 leadingIcon = { Icon(Icons.Filled.Timeline, contentDescription = null, modifier = Modifier.size(16.dp)) },
                 modifier = Modifier.testTag("ml_toggle_mex")
             )
+        }
+
+        // Compact legend strip exposing all 6 sub-layers explicitly
+        Surface(
+            modifier = Modifier.fillMaxWidth(),
+            shape = RoundedCornerShape(10.dp),
+            color = MaterialTheme.colorScheme.surfaceContainerLow,
+            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+        ) {
+            FlowRow(
+                modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
+                MapLegendDot(color = StatusVerifiedGreen, label = "OIM Energia")
+                MapLegendDot(color = GridBlue500, label = "OIM Petróleo/Gás")
+                MapLegendDot(color = Color(0xFFA78BFA), label = "OIM Outros (tracej.)")
+                MapLegendDot(color = EthanolAmber600, label = "Logum / Ref. (${state.hubs.size} nós)")
+                MapLegendDot(color = StatusErrorRed, label = "Expansão Mauá (tracej.)")
+                MapLegendDot(color = Color(0xFFE879F9), label = "GeoJSON MEx")
+            }
+        }
+
+        // SAF import / export / external Web OIM actions
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
             OutlinedButton(
                 onClick = { importLauncher.launch(arrayOf("application/geo+json", "application/json", "*/*")) },
                 modifier = Modifier.testTag("ml_import_mex_geojson")
@@ -500,6 +538,27 @@ fun MapLibreThreeLayerView(
     }
 }
 
+@Composable
+private fun MapLegendDot(color: Color, label: String) {
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(4.dp)
+    ) {
+        Box(
+            modifier = Modifier
+                .size(width = 10.dp, height = 4.dp)
+                .background(color, RoundedCornerShape(2.dp))
+        )
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            maxLines = 1,
+            softWrap = false
+        )
+    }
+}
+
 private fun queryDisplayName(context: android.content.Context, uri: Uri): String? {
     return runCatching {
         context.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { c ->
@@ -586,7 +645,9 @@ private fun buildMapLibreHtml(
       setVis('oim-other-pipeline', st.showOim);
       setVis('edbr-segments-casing', st.showDb);
       setVis('edbr-segments', st.showDb);
+      setVis('edbr-segments-expansion', st.showDb);
       setVis('edbr-hubs', st.showDb);
+      setVis('edbr-hubs-expansion', st.showDb);
       setVis('mex-corridors-casing', st.showMex);
       setVis('mex-corridors-line', st.showMex);
       setVis('mex-corridors-point', st.showMex);
@@ -595,7 +656,11 @@ private fun buildMapLibreHtml(
         mapInstance.setPaintProperty('bg', 'background-color', bgColor);
       }
       const modeName = st.basemap === 'satellite' ? 'Satélite (Esri)' : (st.basemap === 'dark' ? 'Escuro' : 'Mapa');
-      setBadge('MapLibre · ' + modeName + ' · 3 camadas', false);
+      const active = [];
+      if (st.showOim) active.push('OIM');
+      if (st.showDb) active.push('Alcooldutos');
+      if (st.showMex) active.push('MEx');
+      setBadge('MapLibre · ' + modeName + ' · ' + (active.length ? active.join(' + ') : 'só base'), false);
     }
 
     window.setLayerState = function(showOim, showDb, showMex, basemap) {
@@ -757,7 +822,7 @@ private fun buildMapLibreHtml(
             source: 'openinframap',
             'source-layer': 'other_pipeline',
             layout: { visibility: '$oimVis' },
-            paint: { 'line-color': '#E879F9', 'line-width': 2.6, 'line-opacity': 0.95, 'line-dasharray': [2, 1.5] }
+            paint: { 'line-color': '#A78BFA', 'line-width': 2.6, 'line-opacity': 0.95, 'line-dasharray': [2, 1.5] }
           });
 
           mapInstance.addSource('energy-data-br', { type: 'geojson', data: energyData });
@@ -775,22 +840,45 @@ private fun buildMapLibreHtml(
             id: 'edbr-segments',
             type: 'line',
             source: 'energy-data-br',
-            filter: ['==', ['get', 'kind'], 'segment'],
+            filter: ['all', ['==', ['get', 'kind'], 'segment'], ['!=', ['get', 'is_expansion'], true]],
             layout: { visibility: '$dbVis' },
-            paint: { 'line-color': '#F59E0B', 'line-width': 3.2, 'line-dasharray': [2, 1.2] }
+            paint: { 'line-color': '#F59E0B', 'line-width': 3.2 }
+          });
+
+          mapInstance.addLayer({
+            id: 'edbr-segments-expansion',
+            type: 'line',
+            source: 'energy-data-br',
+            filter: ['all', ['==', ['get', 'kind'], 'segment'], ['==', ['get', 'is_expansion'], true]],
+            layout: { visibility: '$dbVis' },
+            paint: { 'line-color': '#F43F5E', 'line-width': 3.2, 'line-dasharray': [2.2, 1.5] }
           });
 
           mapInstance.addLayer({
             id: 'edbr-hubs',
             type: 'circle',
             source: 'energy-data-br',
-            filter: ['==', ['get', 'kind'], 'hub'],
+            filter: ['all', ['==', ['get', 'kind'], 'hub'], ['!=', ['get', 'is_expansion'], true]],
             layout: { visibility: '$dbVis' },
             paint: {
               'circle-radius': 6.5,
               'circle-color': '#F59E0B',
               'circle-stroke-width': 2,
               'circle-stroke-color': '#0B1211'
+            }
+          });
+
+          mapInstance.addLayer({
+            id: 'edbr-hubs-expansion',
+            type: 'circle',
+            source: 'energy-data-br',
+            filter: ['all', ['==', ['get', 'kind'], 'hub'], ['==', ['get', 'is_expansion'], true]],
+            layout: { visibility: '$dbVis' },
+            paint: {
+              'circle-radius': 6.5,
+              'circle-color': '#FFFFFF',
+              'circle-stroke-width': 2.5,
+              'circle-stroke-color': '#F43F5E'
             }
           });
 
@@ -823,7 +911,7 @@ private fun buildMapLibreHtml(
             paint: { 'circle-radius': 6.5, 'circle-color': '#E879F9', 'circle-stroke-width': 2, 'circle-stroke-color': '#0B1211' }
           });
 
-          mapInstance.on('click', 'edbr-hubs', function(e) {
+          const showHubPopup = function(e) {
             const f = e.features && e.features[0];
             if (!f) return;
             const p = f.properties || {};
@@ -838,7 +926,28 @@ private fun buildMapLibreHtml(
             wrap.appendChild(roleEl);
             wrap.appendChild(provEl);
             new maplibregl.Popup().setLngLat(e.lngLat).setDOMContent(wrap).addTo(mapInstance);
-          });
+          };
+          mapInstance.on('click', 'edbr-hubs', showHubPopup);
+          mapInstance.on('click', 'edbr-hubs-expansion', showHubPopup);
+
+          const showSegPopup = function(e) {
+            const f = e.features && e.features[0];
+            if (!f) return;
+            const p = f.properties || {};
+            const wrap = document.createElement('div');
+            const titleEl = document.createElement('strong');
+            titleEl.textContent = (p.code ? p.code + ' · ' : '') + (p.name || '');
+            const metaEl = document.createElement('div');
+            metaEl.textContent = (p.length || '') + (p.is_expansion === true || p.is_expansion === 'true' ? ' · Expansão (tracejado)' : ' · Referência');
+            const statusEl = document.createElement('small');
+            statusEl.textContent = 'Status: ' + (p.status || 'Pendente');
+            wrap.appendChild(titleEl);
+            wrap.appendChild(metaEl);
+            wrap.appendChild(statusEl);
+            new maplibregl.Popup().setLngLat(e.lngLat).setDOMContent(wrap).addTo(mapInstance);
+          };
+          mapInstance.on('click', 'edbr-segments', showSegPopup);
+          mapInstance.on('click', 'edbr-segments-expansion', showSegPopup);
 
           applyState(window._pendingState);
           if (window._pendingFocus) {

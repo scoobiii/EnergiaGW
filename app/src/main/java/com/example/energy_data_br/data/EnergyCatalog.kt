@@ -153,7 +153,7 @@ object EnergyCatalog {
             state = "SP",
             coordinate = GeoPoint(-23.414, -46.036),
             hubType = InfraHubType.REFINERY_HUB,
-            notes = "Derivação rumo à Região Metropolitana de São Paulo."
+            notes = "Entroncamento conectado a Paulínia via malha integrada, derivando para RMSP e Vale do Paraíba."
         ),
         PipelineHub(
             id = "guarulhos",
@@ -161,7 +161,40 @@ object EnergyCatalog {
             state = "SP",
             coordinate = GeoPoint(-23.454, -46.533),
             hubType = InfraHubType.DISTRIBUTION,
-            notes = "Terminal de distribuição na Grande São Paulo (expansão RMSP)."
+            notes = "Terminal de distribuição na Grande São Paulo (operacional desde 2S/2021)."
+        ),
+        PipelineHub(
+            id = "barueri",
+            name = "Barueri",
+            state = "SP",
+            coordinate = GeoPoint(-23.511, -46.876),
+            hubType = InfraHubType.DISTRIBUTION,
+            notes = "Polo de distribuição da zona oeste da RMSP atendido pelo sistema integrado (coords mun. aprox.)."
+        ),
+        PipelineHub(
+            id = "sao_caetano_do_sul",
+            name = "São Caetano do Sul",
+            state = "SP",
+            coordinate = GeoPoint(-23.623, -46.551),
+            hubType = InfraHubType.DISTRIBUTION,
+            notes = "Terminal no ABC Paulista conectado na expansão Logum (operacional desde 1S/2022 · coords mun. aprox.)."
+        ),
+        PipelineHub(
+            id = "sao_jose_dos_campos",
+            name = "São José dos Campos",
+            state = "SP",
+            coordinate = GeoPoint(-23.189, -45.884),
+            hubType = InfraHubType.DISTRIBUTION,
+            notes = "Etapa final da expansão (~128 km) concluída em julho/2023 para atender o Vale do Paraíba (coords mun. aprox.)."
+        ),
+        PipelineHub(
+            id = "maua",
+            name = "Mauá (Expansão)",
+            state = "SP",
+            coordinate = GeoPoint(-23.668, -46.461),
+            hubType = InfraHubType.DISTRIBUTION,
+            notes = "Expansão / planejamento no ABC Paulista — traçado e status oficial pendentes de confirmação (coords mun. aprox.).",
+            isExpansion = true
         ),
         PipelineHub(
             id = "rio_caxias",
@@ -213,8 +246,22 @@ object EnergyCatalog {
             osmCheckNote = "Verificar se está mapeado sob operator=Logum ou Transpetro."
         ),
         PipelineSegment(
-            id = "logum_gm_gr",
+            id = "logum_pa_gm",
             code = "ETA-03",
+            name = "Paulínia (SP) → Guararema (SP)",
+            originHubId = "paulinia",
+            destinationHubId = "guararema",
+            operatorName = "Rede integrada (Logum / Transpetro)",
+            lengthLabel = "Extensão a confirmar",
+            diameterNote = "Corredor integrado conectando REPLAN a Guararema",
+            segmentType = "Poliduto integrado",
+            sourceCitation = "Transpetro / NovaCana",
+            status = VerificationStatus.TO_CONFIRM,
+            osmCheckNote = "Conecta o eixo RMSP/Vale do Paraíba à malha principal; traçado exato pendente."
+        ),
+        PipelineSegment(
+            id = "logum_gm_gr",
+            code = "ETA-04",
             name = "Guararema (SP) → Guarulhos (SP)",
             originHubId = "guararema",
             destinationHubId = "guarulhos",
@@ -227,8 +274,65 @@ object EnergyCatalog {
             osmCheckNote = "Validar cobertura vetorial na Região Metropolitana de SP."
         ),
         PipelineSegment(
+            id = "logum_gm_sjc",
+            code = "ETA-05",
+            name = "Guararema (SP) → São José dos Campos (SP)",
+            originHubId = "guararema",
+            destinationHubId = "sao_jose_dos_campos",
+            operatorName = "Logum Logística",
+            lengthLabel = "Extensão a confirmar",
+            diameterNote = "Etapa final da expansão (~128 km) concluída em jul/2023",
+            segmentType = "Etanoduto / Expansão concluída",
+            sourceCitation = "NovaCana / Fecombustíveis / Argus",
+            status = VerificationStatus.TO_CONFIRM,
+            osmCheckNote = "Confirmar polilinha no Vale do Paraíba via Overpass ou fonte oficial."
+        ),
+        PipelineSegment(
+            id = "logum_gr_scs",
+            code = "ETA-06",
+            name = "Guarulhos (SP) → São Caetano do Sul (SP)",
+            originHubId = "guarulhos",
+            destinationHubId = "sao_caetano_do_sul",
+            operatorName = "Logum Logística",
+            lengthLabel = "Extensão a confirmar",
+            diameterNote = "Operacional desde 1S/2022 na expansão RMSP / ABC",
+            segmentType = "Etanoduto / Poliduto",
+            sourceCitation = "NovaCana / CanaOnline",
+            status = VerificationStatus.TO_CONFIRM,
+            osmCheckNote = "Validar se a interligação passa por derivação dedicada ou poliduto compartilhado."
+        ),
+        PipelineSegment(
+            id = "logum_pa_bar",
+            code = "ETA-07",
+            name = "Paulínia (SP) → Barueri (SP)",
+            originHubId = "paulinia",
+            destinationHubId = "barueri",
+            operatorName = "Rede integrada (Logum / Transpetro)",
+            lengthLabel = "Extensão a confirmar",
+            diameterNote = "Acesso dutoviário ao polo oeste da RMSP",
+            segmentType = "Poliduto integrado",
+            sourceCitation = "BrasilAgro / Brasil Inovador",
+            status = VerificationStatus.TO_CONFIRM,
+            osmCheckNote = "Confirmar rota exata entre Paulínia, Jundiaí e Barueri na base oficial."
+        ),
+        PipelineSegment(
+            id = "logum_scs_maua",
+            code = "EXP-01",
+            name = "São Caetano do Sul (SP) → Mauá (SP)",
+            originHubId = "sao_caetano_do_sul",
+            destinationHubId = "maua",
+            operatorName = "Expansão / Planejamento (a confirmar)",
+            lengthLabel = "Extensão a confirmar",
+            diameterNote = "Trecho tracejado: expansão planejada / em estudo",
+            segmentType = "Expansão planejada",
+            sourceCitation = "Solicitação de planejamento local (não confirmado como ativo)",
+            status = VerificationStatus.TO_CONFIRM,
+            osmCheckNote = "Representado tracejado até confirmação documental oficial ou OSM.",
+            isExpansion = true
+        ),
+        PipelineSegment(
             id = "logum_pa_rj",
-            code = "ETA-04",
+            code = "ETA-08",
             name = "Paulínia (SP) → Duque de Caxias / RJ",
             originHubId = "paulinia",
             destinationHubId = "rio_caxias",

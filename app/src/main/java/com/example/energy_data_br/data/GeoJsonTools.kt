@@ -112,6 +112,7 @@ object GeoJsonTools {
                 .put("kind", "hub")
                 .put("name", "${hub.name} (${hub.state})")
                 .put("role", hub.hubType.labelPt)
+                .put("is_expansion", hub.isExpansion)
                 .put("provenance", "Coordenada municipal aproximada · GeoPackage oficial pendente")
             features.put(
                 JSONObject()
@@ -133,8 +134,10 @@ object GeoJsonTools {
             val props = JSONObject()
                 .put("kind", "segment")
                 .put("name", seg.name)
+                .put("code", seg.code)
                 .put("length", seg.lengthLabel)
                 .put("status", seg.status.labelPt)
+                .put("is_expansion", seg.isExpansion)
             features.put(
                 JSONObject()
                     .put("type", "Feature")

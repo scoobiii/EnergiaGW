@@ -19,6 +19,8 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -86,9 +88,12 @@ import com.example.energy_data_br.data.EnergyCatalog
 import com.example.energy_data_br.model.GeoPoint
 import com.example.energy_data_br.model.OimLayer
 import com.example.energy_data_br.model.VerificationStatus
+import androidx.compose.material.icons.filled.Info
 import com.example.ui.theme.EthanolAmber600
 import com.example.ui.theme.GridBlue500
+import com.example.ui.theme.StatusErrorRed
 import com.example.ui.theme.StatusVerifiedGreen
+import com.example.ui.theme.StatusWarningAmber
 import kotlin.math.hypot
 
 @Composable
@@ -108,6 +113,7 @@ fun InfraMapScreen(
     onNotify: (String) -> Unit,
     onSelectHub: (String) -> Unit,
     onSelectOimLayer: (OimLayer) -> Unit,
+    onOpenDataAudit: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     Column(
@@ -187,12 +193,15 @@ fun InfraMapScreen(
             MapMode.OPEN_INFRA_MAP -> OpenInfraMapWebView(
                 selectedLayer = state.selectedOimLayer,
                 onSelectOimLayer = onSelectOimLayer,
+                onSwitchToMapLibre = { onMapModeChange(MapMode.MAPLIBRE_3_LAYERS) },
+                onOpenDataAudit = onOpenDataAudit,
                 modifier = Modifier.weight(1f)
             )
         }
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun SchematicBrazilMapView(
     state: DashboardUiState,
@@ -214,6 +223,7 @@ private fun SchematicBrazilMapView(
     } else {
         EthanolAmber600
     }
+    val expansionColor = StatusErrorRed
     val powerColor = GridBlue500
     val selectedAccent = MaterialTheme.colorScheme.primary
     val hubFill = MaterialTheme.colorScheme.surface
@@ -222,13 +232,11 @@ private fun SchematicBrazilMapView(
         modifier = modifier.fillMaxWidth(),
         verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
-        // Layer toggle row
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .horizontalScroll(rememberScrollState()),
+        // Layer toggle row — wrapped so every layer chip stays visible
+        FlowRow(
+            modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalAlignment = Alignment.CenterVertically
+            verticalArrangement = Arrangement.spacedBy(4.dp)
         ) {
             FilterChip(
                 selected = state.showEthanolLayer,
@@ -365,20 +373,19 @@ private fun SchematicBrazilMapView(
                         }
                     }
 
-                    // Logum ethanol reference corridors
+                    // Logum ethanol reference corridors (solid) vs planned expansion (dashed)
                     if (state.showEthanolLayer) {
-                        val isVerified = state.overallEthanolStatus == VerificationStatus.VERIFIED_OSM
-                        val lineEffect = if (isVerified) null else PathEffect.dashPathEffect(floatArrayOf(10f, 8f))
+                        val expansionDash = PathEffect.dashPathEffect(floatArrayOf(12f, 9f))
                         state.segments.forEach { seg ->
                             val oHub = hubs.find { it.id == seg.originHubId }
                             val dHub = hubs.find { it.id == seg.destinationHubId }
                             if (oHub != null && dHub != null) {
                                 drawLine(
-                                    color = ethanolLineColor,
+                                    color = if (seg.isExpansion) expansionColor else ethanolLineColor,
                                     start = project(oHub.coordinate, w, h),
                                     end = project(dHub.coordinate, w, h),
                                     strokeWidth = 3.5.dp.toPx(),
-                                    pathEffect = lineEffect,
+                                    pathEffect = if (seg.isExpansion) expansionDash else null,
                                     cap = StrokeCap.Round
                                 )
                             }
@@ -390,6 +397,11 @@ private fun SchematicBrazilMapView(
                         hubs.forEach { hub ->
                             val p = project(hub.coordinate, w, h)
                             val isSelected = hub.id == state.selectedHubId
+                            val strokeColor = when {
+                                isSelected -> selectedAccent
+                                hub.isExpansion -> expansionColor
+                                else -> ethanolLineColor
+                            }
                             if (isSelected) {
                                 drawCircle(
                                     color = selectedAccent.copy(alpha = 0.25f),
@@ -403,10 +415,17 @@ private fun SchematicBrazilMapView(
                                 center = p
                             )
                             drawCircle(
-                                color = if (isSelected) selectedAccent else ethanolLineColor,
+                                color = strokeColor,
                                 radius = if (isSelected) 7.5.dp.toPx() else 5.5.dp.toPx(),
                                 center = p,
-                                style = Stroke(width = 2.5.dp.toPx())
+                                style = Stroke(
+                                    width = 2.5.dp.toPx(),
+                                    pathEffect = if (hub.isExpansion && !isSelected) {
+                                        PathEffect.dashPathEffect(floatArrayOf(7f, 5f))
+                                    } else {
+                                        null
+                                    }
+                                )
                             )
                         }
                     }
@@ -460,30 +479,53 @@ private fun SchematicBrazilMapView(
                         modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
                         verticalArrangement = Arrangement.spacedBy(4.dp)
                     ) {
-                        LegendRow(color = ethanolLineColor, label = "Etanodutos (ref. Logum)")
-                        LegendRow(color = powerColor, label = "Corredores SIN (esquemático)")
+                        LegendRow(color = ethanolLineColor, label = "Alcooldutos (ref. Logum)")
+                        LegendRow(color = expansionColor, label = "Expansão Mauá (tracejado)", dashed = true)
+                        LegendRow(color = powerColor, label = "Corredores SIN (esquem.)", dashed = true)
                     }
                 }
 
-                // Bottom focus tip (southeast zoom)
-                Surface(
+                // Bottom focus tips (southeast & RMSP/Vale zoom)
+                Row(
                     modifier = Modifier
                         .align(Alignment.BottomStart)
-                        .padding(10.dp)
-                        .clip(RoundedCornerShape(10.dp))
-                        .clickable {
-                            scale = 3.2f
-                            panOffset = Offset(-180f, -150f)
-                        },
-                    color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.95f),
-                    shape = RoundedCornerShape(10.dp)
+                        .padding(10.dp),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
-                    Text(
-                        text = "Focar eixo MG–SP–RJ",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onPrimaryContainer,
-                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp)
-                    )
+                    Surface(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(10.dp))
+                            .clickable {
+                                scale = 3.2f
+                                panOffset = Offset(-180f, -150f)
+                            },
+                        color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.95f),
+                        shape = RoundedCornerShape(10.dp)
+                    ) {
+                        Text(
+                            text = "Focar MG–SP–RJ",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onPrimaryContainer,
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp)
+                        )
+                    }
+                    Surface(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(10.dp))
+                            .clickable {
+                                scale = 5.5f
+                                panOffset = Offset(-360f, -295f)
+                            },
+                        color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.95f),
+                        shape = RoundedCornerShape(10.dp)
+                    ) {
+                        Text(
+                            text = "RMSP / Vale",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSecondaryContainer,
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp)
+                        )
+                    }
                 }
             }
         }
@@ -537,17 +579,24 @@ private fun SchematicBrazilMapView(
 }
 
 @Composable
-private fun LegendRow(color: Color, label: String) {
+private fun LegendRow(color: Color, label: String, dashed: Boolean = false) {
     Row(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(6.dp)
     ) {
-        Box(
-            modifier = Modifier
-                .width(14.dp)
-                .height(3.dp)
-                .background(color, RoundedCornerShape(2.dp))
-        )
+        if (dashed) {
+            Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+                Box(modifier = Modifier.width(6.dp).height(3.dp).background(color, RoundedCornerShape(2.dp)))
+                Box(modifier = Modifier.width(6.dp).height(3.dp).background(color, RoundedCornerShape(2.dp)))
+            }
+        } else {
+            Box(
+                modifier = Modifier
+                    .width(14.dp)
+                    .height(3.dp)
+                    .background(color, RoundedCornerShape(2.dp))
+            )
+        }
         Text(
             text = label,
             style = MaterialTheme.typography.labelSmall,
@@ -556,11 +605,14 @@ private fun LegendRow(color: Color, label: String) {
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @SuppressLint("SetJavaScriptEnabled")
 @Composable
 private fun OpenInfraMapWebView(
     selectedLayer: OimLayer,
     onSelectOimLayer: (OimLayer) -> Unit,
+    onSwitchToMapLibre: () -> Unit,
+    onOpenDataAudit: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
@@ -576,6 +628,7 @@ private fun OpenInfraMapWebView(
         listOf(
             "Brasil" to EnergyCatalog.OPENINFRAMAP_BRAZIL_HASH,
             "Eixo MG–SP–RJ" to "#7/-22.20/-46.20",
+            "RMSP / ABC / SJC" to "#9/-23.48/-46.38",
             "Paulínia / REPLAN" to "#11/-22.73/-47.15"
         )
     }
@@ -584,6 +637,73 @@ private fun OpenInfraMapWebView(
         modifier = modifier.fillMaxWidth(),
         verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
+        // Explicit layer chips including Alcooldutos (honest non-native indicator)
+        FlowRow(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp)
+        ) {
+            OimLayer.entries.forEach { layer ->
+                FilterChip(
+                    selected = selectedLayer == layer,
+                    onClick = { onSelectOimLayer(layer) },
+                    label = { Text(layer.labelPt, maxLines = 1, softWrap = false) },
+                    modifier = Modifier.testTag("oim_layer_${layer.hashSuffix}_chip")
+                )
+            }
+        }
+
+        if (!selectedLayer.isNativeOim) {
+            Surface(
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(12.dp),
+                color = StatusWarningAmber.copy(alpha = 0.14f),
+                border = BorderStroke(1.dp, StatusWarningAmber.copy(alpha = 0.45f))
+            ) {
+                Column(
+                    modifier = Modifier.padding(10.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Icon(
+                            imageVector = Icons.Filled.Info,
+                            contentDescription = null,
+                            tint = StatusWarningAmber,
+                            modifier = Modifier.size(16.dp)
+                        )
+                        Text(
+                            text = "O OpenInfraMap web não possui camada nativa separada de Alcooldutos (o OSM agrupa etanol em dutos genéricos/petróleo).",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                    }
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OutlinedButton(
+                            onClick = onSwitchToMapLibre,
+                            modifier = Modifier.testTag("oim_ethanol_open_maplibre_btn")
+                        ) {
+                            Text("Ver no MapLibre", maxLines = 1, softWrap = false)
+                        }
+                        OutlinedButton(
+                            onClick = onOpenDataAudit,
+                            modifier = Modifier.testTag("oim_ethanol_open_data_btn")
+                        ) {
+                            Text("Auditar em Dados", maxLines = 1, softWrap = false)
+                        }
+                    }
+                }
+            }
+        } else {
+            Text(
+                text = "Dica: no menu de camadas do próprio OpenInfraMap abaixo, ative \"${selectedLayer.labelPt}\".",
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+
         Row(
             modifier = Modifier
                 .fillMaxWidth()
