@@ -50,6 +50,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.dashboard.ui.components.formatTimestampPtBr
+import com.example.energy_data_br.remote.EnergyDataBrClient
+import com.example.energy_data_br.remote.EnergyDataBrServerStatus
 import com.example.harness.model.HarnessMessage
 import com.example.harness.model.QwenServerStatus
 import com.example.ui.theme.StatusErrorRed
@@ -67,7 +69,10 @@ fun HarnessAssistantSheet(
     onCheckConnection: () -> Unit,
     onSubmitPrompt: (String) -> Unit,
     onOpenGlobalWarm: () -> Unit = {},
-    onCopyReceipt: () -> Unit = {}
+    onCopyReceipt: () -> Unit = {},
+    energyDataEndpoint: String = EnergyDataBrClient.DEFAULT_BASE_URL,
+    energyDataStatus: EnergyDataBrServerStatus = EnergyDataBrServerStatus.Unknown,
+    onCheckEnergyData: () -> Unit = {}
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     var promptText by remember { mutableStateOf("") }
@@ -75,6 +80,10 @@ fun HarnessAssistantSheet(
 
     val quickPrompts = remember {
         listOf(
+            "Stats :8080",
+            "SIGA :8080",
+            "Etanolduto :8080",
+            "Subestação :8080",
             "ISO Global Warm 45 °C",
             "Cidade com 4 dutos?",
             "Repos integrados",
@@ -234,6 +243,64 @@ fun HarnessAssistantSheet(
                     Icon(Icons.Filled.Refresh, contentDescription = null, modifier = Modifier.size(16.dp))
                     Spacer(modifier = Modifier.width(4.dp))
                     Text("Testar", maxLines = 1, softWrap = false)
+                }
+            }
+
+            // Compact energy-data-br (:8080) loopback status row
+            val apiColor = when (energyDataStatus) {
+                is EnergyDataBrServerStatus.Online -> StatusVerifiedGreen
+                is EnergyDataBrServerStatus.Offline -> StatusErrorRed
+                else -> MaterialTheme.colorScheme.secondary
+            }
+            Surface(
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(12.dp),
+                color = apiColor.copy(alpha = 0.08f),
+                border = BorderStroke(1.dp, apiColor.copy(alpha = 0.3f))
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = when (energyDataStatus) {
+                                is EnergyDataBrServerStatus.Online ->
+                                    "energy-data-br Online · ${energyDataStatus.latencyMs} ms"
+                                is EnergyDataBrServerStatus.Offline ->
+                                    "energy-data-br Offline"
+                                is EnergyDataBrServerStatus.Checking ->
+                                    "Consultando $energyDataEndpoint/stats…"
+                                is EnergyDataBrServerStatus.Unknown ->
+                                    "energy-data-br · $energyDataEndpoint"
+                            },
+                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                            color = apiColor,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        val detail = when (energyDataStatus) {
+                            is EnergyDataBrServerStatus.Online ->
+                                "SHA-256 ${energyDataStatus.sha256.take(12)}… · /stats · /siga · /infra/geojson"
+                            is EnergyDataBrServerStatus.Offline -> energyDataStatus.reason
+                            else -> "Loopback HTTP local (/stats · /siga · /infra/geojson)"
+                        }
+                        Text(
+                            text = detail,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                    OutlinedButton(
+                        onClick = onCheckEnergyData,
+                        enabled = energyDataStatus !is EnergyDataBrServerStatus.Checking,
+                        modifier = Modifier.testTag("energy_api_test_btn")
+                    ) {
+                        Text("Testar", maxLines = 1, softWrap = false)
+                    }
                 }
             }
 

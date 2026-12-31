@@ -17,6 +17,8 @@ import com.example.energy_data_br.model.PipelineSegment
 import com.example.energy_data_br.model.RepoArchitectureItem
 import com.example.energy_data_br.model.VerificationSnapshot
 import com.example.energy_data_br.model.VerificationStatus
+import com.example.energy_data_br.remote.EnergyDataBrClient
+import com.example.energy_data_br.remote.EnergyDataBrServerStatus
 import com.example.energy_data_br.repository.EnergyDataRepository
 import com.example.harness.data.HarnessKnowledgeBase
 import com.example.harness.model.HarnessActionType
@@ -87,7 +89,9 @@ data class DashboardUiState(
     val harnessEndpoint: String = HarnessIntentValidator.DEFAULT_ENDPOINT,
     val qwenServerStatus: QwenServerStatus = QwenServerStatus.Unknown,
     val isHarnessQuerying: Boolean = false,
-    val harnessMessages: List<HarnessMessage> = emptyList()
+    val harnessMessages: List<HarnessMessage> = emptyList(),
+    val energyDataEndpoint: String = EnergyDataBrClient.DEFAULT_BASE_URL,
+    val energyDataStatus: EnergyDataBrServerStatus = EnergyDataBrServerStatus.Unknown
 ) {
     val latestBySpec: Map<String, VerificationSnapshot>
         get() = verificationHistory.groupBy { it.specId }
@@ -118,7 +122,8 @@ data class DashboardUiState(
 class DashboardViewModel(
     application: Application,
     private val repository: EnergyDataRepository,
-    private val qwenClient: QwenLocalClient = QwenLocalClient()
+    private val qwenClient: QwenLocalClient = QwenLocalClient(),
+    private val energyDataBrClient: EnergyDataBrClient = EnergyDataBrClient()
 ) : AndroidViewModel(application) {
 
     constructor(application: Application) : this(
@@ -126,7 +131,8 @@ class DashboardViewModel(
         repository = EnergyDataRepository(
             verificationDao = EnergyDatabase.getInstance(application).verificationDao()
         ),
-        qwenClient = QwenLocalClient()
+        qwenClient = QwenLocalClient(),
+        energyDataBrClient = EnergyDataBrClient()
     )
 
     private val _localState = MutableStateFlow(DashboardUiState())
@@ -306,6 +312,9 @@ class DashboardViewModel(
         if (_localState.value.qwenServerStatus is QwenServerStatus.Unknown) {
             checkQwenServer()
         }
+        if (_localState.value.energyDataStatus is EnergyDataBrServerStatus.Unknown) {
+            checkEnergyDataBrServer()
+        }
     }
 
     fun closeHarnessSheet() {
@@ -316,12 +325,107 @@ class DashboardViewModel(
         _localState.update { it.copy(harnessEndpoint = endpoint) }
     }
 
+    fun updateEnergyDataEndpoint(endpoint: String) {
+        _localState.update { it.copy(energyDataEndpoint = endpoint) }
+    }
+
     fun checkQwenServer() {
         val endpoint = _localState.value.harnessEndpoint
         viewModelScope.launch {
             _localState.update { it.copy(qwenServerStatus = QwenServerStatus.Checking) }
             val status = qwenClient.checkHealth(endpoint)
             _localState.update { it.copy(qwenServerStatus = status) }
+        }
+    }
+
+    fun checkEnergyDataBrServer() {
+        val endpoint = _localState.value.energyDataEndpoint
+        viewModelScope.launch {
+            _localState.update { it.copy(energyDataStatus = EnergyDataBrServerStatus.Checking) }
+            val status = energyDataBrClient.checkHealth(endpoint)
+            _localState.update { it.copy(energyDataStatus = status) }
+        }
+    }
+
+    private fun runEnergyDataBrIntent(
+        prompt: String,
+        intent: HarnessIntent,
+        modelId: String,
+        rawModelOutput: String = "",
+        wasDisambiguated: Boolean = false
+    ) {
+        val apiEndpoint = _localState.value.energyDataEndpoint
+        viewModelScope.launch {
+            _localState.update { it.copy(isHarnessQuerying = true) }
+            val infraType = intent.target.removePrefix("infra_").takeIf { intent.target.startsWith("infra_") }
+            val result = when {
+                intent.target == "siga" -> energyDataBrClient.fetchSiga(apiEndpoint)
+                infraType != null -> energyDataBrClient.fetchInfraGeoJson(apiEndpoint, tipo = infraType)
+                else -> energyDataBrClient.fetchStats(apiEndpoint)
+            }
+            val msgId = System.currentTimeMillis()
+            result.fold(
+                onSuccess = { payload ->
+                    val baseSummary = when {
+                        intent.target == "siga" -> energyDataBrClient.formatSigaSummary(payload.rawJson)
+                        infraType != null -> energyDataBrClient.formatInfraGeoJsonSummary(payload.rawJson, tipo = infraType)
+                        else -> energyDataBrClient.formatStatsSummary(payload.rawJson)
+                    }
+                    val displayPath = if (infraType != null) "${payload.path}?tipo=$infraType" else payload.path
+                    val note = if (wasDisambiguated) " [Sub-alvo ajustado para '${intent.target}'.]" else ""
+                    val newMessage = HarnessMessage(
+                        id = msgId,
+                        userPrompt = prompt,
+                        summary = "$baseSummary (HTTP ${payload.httpCode} · ${payload.bodyBytes} B)$note",
+                        intent = intent,
+                        executed = true,
+                        rawModelOutput = rawModelOutput,
+                        modelId = modelId,
+                        endpoint = "$apiEndpoint$displayPath",
+                        latencyMs = payload.latencyMs,
+                        evidences = listOf(
+                            HarnessEvidence(
+                                source = "energy-data-br $displayPath (${payload.bodyBytes} B)",
+                                timestampMillis = msgId,
+                                sha256 = payload.sha256,
+                                confirmationLevel = "API local loopback (HTTP ${payload.httpCode})"
+                            )
+                        )
+                    )
+                    _localState.update {
+                        it.copy(
+                            isHarnessQuerying = false,
+                            energyDataStatus = EnergyDataBrServerStatus.Online(
+                                latencyMs = payload.latencyMs,
+                                sha256 = payload.sha256,
+                                summary = baseSummary
+                            ),
+                            harnessMessages = (listOf(newMessage) + it.harnessMessages).take(20)
+                        )
+                    }
+                },
+                onFailure = { err ->
+                    val reason = err.localizedMessage ?: err.javaClass.simpleName
+                    val failed = HarnessMessage(
+                        id = msgId,
+                        userPrompt = prompt,
+                        summary = "energy-data-br indisponível em $apiEndpoint (${intent.target}).",
+                        intent = intent,
+                        executed = false,
+                        rejectedReason = reason,
+                        rawModelOutput = rawModelOutput,
+                        modelId = modelId,
+                        endpoint = apiEndpoint
+                    )
+                    _localState.update {
+                        it.copy(
+                            isHarnessQuerying = false,
+                            energyDataStatus = EnergyDataBrServerStatus.Offline(reason),
+                            harnessMessages = (listOf(failed) + it.harnessMessages).take(20)
+                        )
+                    }
+                }
+            )
         }
     }
 
@@ -337,6 +441,14 @@ class DashboardViewModel(
         // 1. Deterministic Router first (< 1 ms, 100% consistent even when Qwen 0.5B is offline)
         val deterministicIntent = HarnessDeterministicRouter.routeOrNull(cleanPrompt)
         if (deterministicIntent != null) {
+            if (deterministicIntent.action == HarnessActionType.QUERY_ENERGY_DATA_BR) {
+                runEnergyDataBrIntent(
+                    prompt = cleanPrompt,
+                    intent = deterministicIntent,
+                    modelId = "router-deterministico"
+                )
+                return
+            }
             val startMs = System.currentTimeMillis()
             val execution = executeValidatedIntent(deterministicIntent)
             val latencyMs = (System.currentTimeMillis() - startMs).coerceAtLeast(0L)
@@ -386,6 +498,25 @@ class DashboardViewModel(
                                 intent = validation.intent,
                                 userPrompt = cleanPrompt
                             )
+                            if (finalIntent.action == HarnessActionType.QUERY_ENERGY_DATA_BR) {
+                                _localState.update {
+                                    it.copy(
+                                        qwenServerStatus = QwenServerStatus.Online(
+                                            modelId = completion.modelId,
+                                            nCtx = (it.qwenServerStatus as? QwenServerStatus.Online)?.nCtx,
+                                            latencyMs = completion.latencyMs
+                                        )
+                                    )
+                                }
+                                runEnergyDataBrIntent(
+                                    prompt = cleanPrompt,
+                                    intent = finalIntent,
+                                    modelId = completion.modelId,
+                                    rawModelOutput = completion.content,
+                                    wasDisambiguated = wasDisambiguated
+                                )
+                                return@fold
+                            }
                             val execution = executeValidatedIntent(finalIntent)
                             val summaryText = if (wasDisambiguated) {
                                 "${execution.summary} [Harness ajustou sub-alvo de '${validation.intent.target}' para '${finalIntent.target}' pelas palavras-chave da pergunta.]"
@@ -659,6 +790,12 @@ class DashboardViewModel(
                         )
                     }
                 }
+            }
+            HarnessActionType.QUERY_ENERGY_DATA_BR -> {
+                HarnessExecutionOutcome(
+                    summary = "Consulta HTTP loopback para energy-data-br (${intent.target}) em andamento.",
+                    evidences = emptyList()
+                )
             }
         }
     }

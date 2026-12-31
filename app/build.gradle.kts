@@ -167,6 +167,7 @@ val coreCoverageIncludes = listOf(
   "com/example/harness/remote/QwenLocalClient*.class",
   "com/example/energy_data_br/data/GeoJsonTools*.class",
   "com/example/energy_data_br/remote/OverpassService*.class",
+  "com/example/energy_data_br/remote/EnergyDataBrClient*.class",
   "com/example/energy_data_br/repository/EnergyDataRepository*.class"
 )
 

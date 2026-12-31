@@ -8,7 +8,8 @@ enum class HarnessActionType(val wireName: String, val labelPt: String) {
     FOCUS_HUB("FOCUS_HUB", "Centralizar terminal"),
     RUN_OVERPASS_CHECK("RUN_OVERPASS_CHECK", "Auditoria Overpass"),
     STATUS_REPORT("STATUS_REPORT", "Relatório de evidências"),
-    KNOWLEDGE_QUERY("KNOWLEDGE_QUERY", "Consulta de conhecimento")
+    KNOWLEDGE_QUERY("KNOWLEDGE_QUERY", "Consulta de conhecimento"),
+    QUERY_ENERGY_DATA_BR("QUERY_ENERGY_DATA_BR", "API energy-data-br")
 }
 
 data class HarnessIntent(

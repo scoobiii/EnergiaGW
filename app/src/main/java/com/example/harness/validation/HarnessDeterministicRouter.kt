@@ -21,7 +21,49 @@ object HarnessDeterministicRouter {
             return null
         }
 
-        // 1. KNOWLEDGE_QUERY (papers, 4-pipeline audit, integrated repos)
+        // 1. QUERY_ENERGY_DATA_BR (loopback API http://127.0.0.1:8080)
+        if (p.contains("/siga") || p.contains("siga") ||
+            (p.contains("usina") && (p.contains("aneel") || p.contains("8080") || p.contains("api") || p.contains("energy")))
+        ) {
+            return HarnessIntent(
+                action = HarnessActionType.QUERY_ENERGY_DATA_BR,
+                target = "siga",
+                enabled = null,
+                explanation = "SIGA local"
+            )
+        }
+        val hasLocalApiCue = p.contains("8080") || p.contains("api") || p.contains("geojson") || p.contains("sqlite") || p.contains("/infra/geojson") || p.contains("infra ")
+        if (hasLocalApiCue) {
+            val infraTarget = when {
+                p.contains("subestacao") || p.contains("subestacoes") -> "infra_subestacao" to "Subestação :8080"
+                p.contains("tipo=linha") || (p.contains("linha") && (p.contains("8080") || p.contains("/infra/geojson") || p.contains("infra"))) -> "infra_linha" to "Linha :8080"
+                p.contains("tipo=usina") || (p.contains("usina") && (p.contains("/infra/geojson") || p.contains("infra"))) -> "infra_usina" to "Usina OSM :8080"
+                p.contains("tipo=duto") && !p.contains("etanolduto") -> "infra_duto" to "Duto :8080"
+                p.contains("/infra/geojson") || p.contains("etanolduto") || p.contains("duto") || p.contains("dutos") -> "infra_etanolduto" to "Etanolduto :8080"
+                else -> null
+            }
+            if (infraTarget != null) {
+                return HarnessIntent(
+                    action = HarnessActionType.QUERY_ENERGY_DATA_BR,
+                    target = infraTarget.first,
+                    enabled = null,
+                    explanation = infraTarget.second
+                )
+            }
+        }
+        if (p.contains("/stats") || p == "stats" || p == "energy-data-br" ||
+            ((p.contains("stats") || p.contains("estatistica") || p.contains("mmgd") || p.contains("dessem")) &&
+                (p.contains("8080") || p.contains("api") || p.contains("energy") || p.contains("local") || p.contains("sqlite")))
+        ) {
+            return HarnessIntent(
+                action = HarnessActionType.QUERY_ENERGY_DATA_BR,
+                target = "stats",
+                enabled = null,
+                explanation = "Stats :8080"
+            )
+        }
+
+        // 2. KNOWLEDGE_QUERY (papers, 4-pipeline audit, integrated repos)
         if (p.contains("global warm") || p.contains("iso 45") || (p.contains("iso") && p.contains("45")) ||
             p.contains("termotrig") || p.contains("hrsg") || p.contains("800 vdc") || p.contains("800vdc")
         ) {

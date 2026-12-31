@@ -94,6 +94,8 @@ class QwenLocalClient(
             "repos integrados parametrix" -> {"action":"KNOWLEDGE_QUERY","target":"repos","enabled":null,"explanation":"Repos"}
             "auditoria osm" -> {"action":"RUN_OVERPASS_CHECK","target":"all","enabled":null,"explanation":"Overpass"}
             "ocultar openinframap" -> {"action":"TOGGLE_LAYER","target":"openinframap","enabled":false,"explanation":"Ocultar OIM"}
+            "consultar siga api local" -> {"action":"QUERY_ENERGY_DATA_BR","target":"siga","enabled":null,"explanation":"SIGA local"}
+            "etanoldutos infra api local" -> {"action":"QUERY_ENERGY_DATA_BR","target":"infra_etanolduto","enabled":null,"explanation":"Infra OSM"}
             Contexto: $compactContext
         """.trimIndent()
 
@@ -130,6 +132,7 @@ class QwenLocalClient(
                 .put(branch("RUN_OVERPASS_CHECK", HarnessIntentValidator.allowedOverpassIds + "all", allowEnabledBool = false))
                 .put(branch("STATUS_REPORT", HarnessIntentValidator.allowedStatusTargets, allowEnabledBool = false))
                 .put(branch("KNOWLEDGE_QUERY", HarnessIntentValidator.allowedKnowledgeTargets, allowEnabledBool = false))
+                .put(branch("QUERY_ENERGY_DATA_BR", HarnessIntentValidator.allowedEnergyDataTargets, allowEnabledBool = false))
         )
 
         val responseFormatSchema = JSONObject()

@@ -31,6 +31,15 @@ object HarnessIntentValidator {
     )
     val allowedStatusTargets: Set<String> = setOf("all", "ethanol", "matrix", "map", "data")
     val allowedKnowledgeTargets: Set<String> = setOf("iso_global_warm", "four_pipelines", "repos")
+    val allowedEnergyDataTargets: Set<String> = setOf(
+        "stats",
+        "siga",
+        "infra_etanolduto",
+        "infra_duto",
+        "infra_linha",
+        "infra_subestacao",
+        "infra_usina"
+    )
 
     val allowedHubIds: Set<String> = EnergyCatalog.pipelineHubs.map { it.id }.toSet()
     val allowedOverpassIds: Set<String> = EnergyCatalog.overpassChecks.map { it.id }.toSet()
@@ -193,6 +202,16 @@ object HarnessIntentValidator {
                 target.contains("4 duto") || target.contains("quatro") || target.contains("biodiesel") || target.contains("hidrogenio") || target.contains("h2") || target.contains("four_pipeline") -> "four_pipelines"
                 target.contains("repo") || target.contains("parametrix") || target.contains("energiagw") || target.contains("mex") -> "repos"
                 else -> null
+            }
+            HarnessActionType.QUERY_ENERGY_DATA_BR -> when (target) {
+                "stats", "estatisticas", "resumo", "totais", "mmgd", "dessem" -> "stats"
+                "siga", "usinas", "aneel", "uhe", "ufv", "eol", "ute" -> "siga"
+                "infra_etanolduto", "etanolduto", "etanoldutos", "dutos_etanol", "dutos", "etanol", "alcoolduto", "infra/geojson" -> "infra_etanolduto"
+                "infra_duto", "duto" -> "infra_duto"
+                "infra_linha", "linha", "linhas" -> "infra_linha"
+                "infra_subestacao", "subestacao", "subestacoes" -> "infra_subestacao"
+                "infra_usina", "usina" -> "infra_usina"
+                else -> target.takeIf { it in allowedEnergyDataTargets }
             }
         }
     }

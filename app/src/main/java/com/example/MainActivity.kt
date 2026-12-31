@@ -217,7 +217,10 @@ private fun MatrizBrApp(viewModel: DashboardViewModel) {
             },
             onCopyReceipt = {
                 copyReceiptToClipboard(GlobalWarmEngine.evaluate(GlobalWarmInput()))
-            }
+            },
+            energyDataEndpoint = state.energyDataEndpoint,
+            energyDataStatus = state.energyDataStatus,
+            onCheckEnergyData = viewModel::checkEnergyDataBrServer
         )
     }
 
