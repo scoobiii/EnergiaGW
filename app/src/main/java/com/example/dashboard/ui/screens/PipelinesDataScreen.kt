@@ -60,7 +60,9 @@ fun PipelinesDataScreen(
     onRunAll: () -> Unit,
     onClearHistory: () -> Unit,
     modifier: Modifier = Modifier,
-    onCheckSnapshot: () -> Unit = {}
+    onCheckSnapshot: () -> Unit = {},
+    onSelectBdgdQuery: (String) -> Unit = {},
+    onFetchBdgd: (String) -> Unit = {}
 ) {
     val topologyReport = remember(state.importedMexLayer, state.hubs, state.segments) {
         val mex = state.importedMexLayer
@@ -151,6 +153,16 @@ fun PipelinesDataScreen(
             // Deterministic topology stress test (Tarjan + N-1) + BDGD/pandapower readiness
             item {
                 GridStressAuditCard(report = topologyReport)
+            }
+
+            // Live ANEEL BDGD Open Data CKAN lookup + layer dictionary
+            item {
+                AneelBdgdCard(
+                    selectedQuery = state.aneelBdgdQuery,
+                    status = state.aneelBdgdStatus,
+                    onSelectQuery = onSelectBdgdQuery,
+                    onFetch = onFetchBdgd
+                )
             }
 
             // Overpass query specs

@@ -1,0 +1,146 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Default-deny catch-all
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isValidId(id) {
+      return id is string
+        && id.size() > 0
+        && id.size() <= 128
+        && id.matches('^[a-zA-Z0-9._-]+$');
+    }
+
+    function sessionFields() {
+      return [
+        'userId',
+        'activeTab',
+        'mapMode',
+        'mapBasemap',
+        'selectedHubId',
+        'selectedOimLayer',
+        'showOpenInfraMap',
+        'showEnergyDataBr',
+        'showMexPlanning',
+        'telemetryOptIn',
+        'checkedChecklistIds',
+        'createdAt',
+        'updatedAt'
+      ];
+    }
+
+    function mutableSessionFields() {
+      return [
+        'activeTab',
+        'mapMode',
+        'mapBasemap',
+        'selectedHubId',
+        'selectedOimLayer',
+        'showOpenInfraMap',
+        'showEnergyDataBr',
+        'showMexPlanning',
+        'telemetryOptIn',
+        'checkedChecklistIds',
+        'updatedAt'
+      ];
+    }
+
+    function isValidUserSession(data, expectedUserId) {
+      return data.userId is string
+        && data.userId == expectedUserId
+        && data.userId.size() > 0
+        && data.userId.size() <= 128
+        && data.activeTab in ['OVERVIEW', 'MAP', 'DATA', 'ARCHITECTURE']
+        && data.mapMode in ['SCHEMATIC', 'MAPLIBRE_3_LAYERS', 'OPEN_INFRA_MAP', 'SIN_ONS']
+        && data.mapBasemap in ['MAP', 'SATELLITE', 'DARK']
+        && data.selectedHubId is string
+        && data.selectedHubId.size() > 0
+        && data.selectedHubId.size() <= 64
+        && data.selectedOimLayer in ['POWER', 'OIL_GAS', 'ETHANOL', 'TELECOM', 'WATER']
+        && data.showOpenInfraMap is bool
+        && data.showEnergyDataBr is bool
+        && data.showMexPlanning is bool
+        && data.telemetryOptIn is bool
+        && data.checkedChecklistIds is list
+        && data.checkedChecklistIds.size() <= 30
+        && data.createdAt is timestamp
+        && data.createdAt <= request.time
+        && data.updatedAt is timestamp
+        && data.updatedAt <= request.time;
+    }
+
+    function telemetryFields() {
+      return [
+        'userId',
+        'category',
+        'actionKey',
+        'detail',
+        'hasError',
+        'latencyMs',
+        'createdAt'
+      ];
+    }
+
+    function isValidTelemetryEvent(data, expectedUserId) {
+      return data.userId is string
+        && data.userId == expectedUserId
+        && data.userId.size() > 0
+        && data.userId.size() <= 128
+        && data.category in ['NAVIGATION', 'MAP', 'LAYER', 'NETWORK', 'IMPORT_EXPORT', 'ERROR']
+        && data.actionKey is string
+        && data.actionKey.size() > 0
+        && data.actionKey.size() <= 64
+        && data.detail is string
+        && data.detail.size() <= 240
+        && data.hasError is bool
+        && (data.latencyMs == null || (data.latencyMs is int && data.latencyMs >= 0 && data.latencyMs <= 600000))
+        && data.createdAt is timestamp
+        && data.createdAt <= request.time;
+    }
+
+    match /users/{userId} {
+      allow get: if isOwner(userId);
+      allow list: if false;
+
+      allow create: if isOwner(userId)
+        && isValidId(userId)
+        && request.resource.data.keys().hasAll(sessionFields())
+        && request.resource.data.keys().hasOnly(sessionFields())
+        && isValidUserSession(request.resource.data, userId);
+
+      allow update: if isOwner(userId)
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(mutableSessionFields())
+        && request.resource.data.userId == resource.data.userId
+        && request.resource.data.createdAt == resource.data.createdAt
+        && isValidUserSession(request.resource.data, userId);
+
+      allow delete: if isOwner(userId);
+
+      match /telemetryEvents/{eventId} {
+        allow get, list: if isOwner(userId);
+
+        allow create: if isOwner(userId)
+          && isValidId(eventId)
+          && request.resource.data.keys().hasAll(telemetryFields())
+          && request.resource.data.keys().hasOnly(telemetryFields())
+          && isValidTelemetryEvent(request.resource.data, userId);
+
+        allow update: if false;
+
+        allow delete: if isOwner(userId);
+      }
+    }
+  }
+}

@@ -26,6 +26,7 @@ import androidx.compose.material.icons.filled.AccountTree
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.DoNotDisturbOn
+import androidx.compose.material.icons.filled.Insights
 import androidx.compose.material.icons.filled.Layers
 import androidx.compose.material.icons.filled.Storage
 import androidx.compose.material3.Card
@@ -56,6 +57,7 @@ import com.example.energy_data_br.model.RepoArchitectureItem
 fun ArchitectureScreen(
     state: DashboardUiState,
     onToggleChecklist: (String) -> Unit,
+    onOpenTelemetry: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val clipboard = LocalClipboardManager.current
@@ -128,6 +130,53 @@ fun ArchitectureScreen(
             // PR tracking cards (#1 mergeable 4/4, #2 blocked 0/4)
             items(state.prTrackingList, key = { it.number }) { pr ->
                 PrTrackingCard(pr = pr)
+            }
+
+            // Cloud session, opt-in telemetry & GitHub Releases downloads card
+            item {
+                Card(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("arch_telemetry_card"),
+                    shape = RoundedCornerShape(18.dp),
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.secondary.copy(alpha = 0.4f))
+                ) {
+                    Column(
+                        modifier = Modifier.padding(16.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Filled.Insights,
+                                contentDescription = "Telemetria UX e Downloads",
+                                tint = MaterialTheme.colorScheme.secondary,
+                                modifier = Modifier.size(20.dp)
+                            )
+                            Text(
+                                text = "Sessão Nuvem, Telemetria & Downloads",
+                                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
+                        }
+                        Text(
+                            text = "Telemetria opt-in: ${if (state.telemetryOptInEnabled) "ativa" else "pausada"} · ${state.telemetryEvents.size} evento(s) locais. Consulte download_count real do GitHub Releases.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        OutlinedButton(
+                            onClick = onOpenTelemetry,
+                            modifier = Modifier.testTag("arch_open_telemetry_btn")
+                        ) {
+                            Icon(Icons.Filled.Insights, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text("Abrir painel")
+                        }
+                    }
+                }
             }
 
             // Repository cards

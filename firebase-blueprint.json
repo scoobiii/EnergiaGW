@@ -1,0 +1,143 @@
+{
+  "entities": {
+    "UserSession": {
+      "title": "UserSession",
+      "description": "Per-user cloud-synced navigation, map layer, checklist, and telemetry opt-in state for Matriz BR.",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "description": "Owner Firebase Auth UID matching the document path."
+        },
+        "activeTab": {
+          "type": "string",
+          "enum": ["OVERVIEW", "MAP", "DATA", "ARCHITECTURE"],
+          "description": "Last selected primary dashboard tab."
+        },
+        "mapMode": {
+          "type": "string",
+          "enum": ["SCHEMATIC", "MAPLIBRE_3_LAYERS", "OPEN_INFRA_MAP", "SIN_ONS"],
+          "description": "Last selected map visualization engine."
+        },
+        "mapBasemap": {
+          "type": "string",
+          "enum": ["MAP", "SATELLITE", "DARK"],
+          "description": "Last selected basemap style."
+        },
+        "selectedHubId": {
+          "type": "string",
+          "description": "Last focused pipeline hub identifier."
+        },
+        "selectedOimLayer": {
+          "type": "string",
+          "enum": ["POWER", "OIL_GAS", "ETHANOL", "TELECOM", "WATER"],
+          "description": "Last selected OpenInfraMap layer chip."
+        },
+        "showOpenInfraMap": {
+          "type": "boolean",
+          "description": "Whether the OpenInfraMap vector overlay is enabled."
+        },
+        "showEnergyDataBr": {
+          "type": "boolean",
+          "description": "Whether the Energy Data BR reference overlay is enabled."
+        },
+        "showMexPlanning": {
+          "type": "boolean",
+          "description": "Whether the Planejamento MEx overlay is enabled."
+        },
+        "telemetryOptIn": {
+          "type": "boolean",
+          "description": "Explicit user consent for UX telemetry collection (defaults to false)."
+        },
+        "checkedChecklistIds": {
+          "type": "array",
+          "description": "Identifiers of checked items in the architecture integration checklist (max 30).",
+          "items": {
+            "type": "string"
+          }
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when the session document was created."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when the session document was last updated."
+        }
+      },
+      "required": [
+        "userId",
+        "activeTab",
+        "mapMode",
+        "mapBasemap",
+        "selectedHubId",
+        "selectedOimLayer",
+        "showOpenInfraMap",
+        "showEnergyDataBr",
+        "showMexPlanning",
+        "telemetryOptIn",
+        "checkedChecklistIds",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "TelemetryEvent": {
+      "title": "TelemetryEvent",
+      "description": "Opt-in UX diagnostic event persisted under the owner's UID.",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "description": "Owner Firebase Auth UID matching the parent document path."
+        },
+        "category": {
+          "type": "string",
+          "enum": ["NAVIGATION", "MAP", "LAYER", "NETWORK", "IMPORT_EXPORT", "ERROR"],
+          "description": "High-level UX telemetry category."
+        },
+        "actionKey": {
+          "type": "string",
+          "description": "Compact action identifier (1-64 chars)."
+        },
+        "detail": {
+          "type": "string",
+          "description": "Short non-PII diagnostic detail (0-240 chars)."
+        },
+        "hasError": {
+          "type": "boolean",
+          "description": "Whether the recorded action failed."
+        },
+        "latencyMs": {
+          "type": "integer",
+          "description": "Optional operation duration in milliseconds (0-600000) or null."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when the telemetry event was recorded."
+        }
+      },
+      "required": [
+        "userId",
+        "category",
+        "actionKey",
+        "detail",
+        "hasError",
+        "latencyMs",
+        "createdAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserSession" },
+      "description": "Per-user cloud session preferences and telemetry opt-in state."
+    },
+    "/users/{userId}/telemetryEvents/{eventId}": {
+      "schema": { "$ref": "#/entities/TelemetryEvent" },
+      "description": "Append-only opt-in UX telemetry events belonging strictly to the user."
+    }
+  }
+}

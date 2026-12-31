@@ -36,7 +36,10 @@ object EnergyCatalog {
     const val SOURCE_BEN_LABEL = "EPE · BEN 2025 (ano-base 2024)"
     const val OPENINFRAMAP_BASE_URL = "https://openinframap.org"
     const val OPENINFRAMAP_BRAZIL_HASH = "#4/-14.235/-51.925"
+    const val OPENINFRAMAP_ANHANGUERA_HASH = "#15/-23.489/-46.774"
     const val OPENINFRAMAP_VECTOR_TILE_ENDPOINT = "https://openinframap.org/tiles/{z}/{x}/{y}.pbf"
+    const val SIN_MAPS_URL = "https://sig.ons.org.br/app/"
+    const val ONS_OPEN_DATA_URL = "https://dados.ons.org.br/"
 
     val energyMatrixSources: List<EnergySourceItem> = listOf(
         EnergySourceItem(
@@ -374,6 +377,27 @@ object EnergyCatalog {
             description = "Amostra de controle para checar se o Overpass está respondendo e qual a densidade geral de dutos no corredor Ribeirão–Paulínia.",
             osmTagHint = "man_made=pipeline (bbox Ribeirão–Paulínia)",
             overpassQuery = "[out:json][timeout:25];way[\"man_made\"=\"pipeline\"](-23.1,-48.2,-20.8,-46.8);out tags center 60;"
+        ),
+        OverpassCheckSpec(
+            id = "osm_power_substations_rmsp",
+            title = "Subestações elétricas (RMSP / Osasco / Anhanguera)",
+            description = "Lista subestações (incluindo ETDs de distribuição e SEs de transmissão como Anhanguera 345/230 kV) no oeste da Grande São Paulo.",
+            osmTagHint = "power=substation (bbox Osasco–Barueri–SP)",
+            overpassQuery = "[out:json][timeout:25];(way[\"power\"=\"substation\"](-23.58,-46.92,-23.42,-46.68);node[\"power\"=\"substation\"](-23.58,-46.92,-23.42,-46.68););out tags center 100;"
+        ),
+        OverpassCheckSpec(
+            id = "osm_power_lines_rmsp_hv",
+            title = "Linhas 88 / 138 / 230 / 345 kV (Oeste RMSP)",
+            description = "Audita linhas aéreas e subterrâneas mapeadas no entorno de Anhanguera/Osasco; tensão e operador dependem da colaboração OSM (BDGD ANEEL é a fonte oficial).",
+            osmTagHint = "power=line|cable (bbox Osasco–Anhanguera)",
+            overpassQuery = "[out:json][timeout:25];(way[\"power\"=\"line\"](-23.58,-46.92,-23.42,-46.68);way[\"power\"=\"cable\"](-23.58,-46.92,-23.42,-46.68););out tags center 100;"
+        ),
+        OverpassCheckSpec(
+            id = "osm_power_plants_se",
+            title = "Usinas e centrais geradoras (amostra SE/SIN)",
+            description = "Complementa o mapa SIN/ONS com polígonos/nós de usinas (hidro, térmica, solar, eólica) no Sudeste.",
+            osmTagHint = "power=plant (amostra SP–MG–RJ)",
+            overpassQuery = "[out:json][timeout:25];(way[\"power\"=\"plant\"](-24.0,-48.5,-21.5,-44.5);node[\"power\"=\"plant\"](-24.0,-48.5,-21.5,-44.5););out tags center 80;"
         )
     )
 

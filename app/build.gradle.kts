@@ -129,15 +129,13 @@ dependencies {
   implementation(libs.coil.compose)
   implementation(libs.converter.moshi)
   implementation(libs.firebase.ai)
-  // Uncomment to use Firestore:
-  // implementation(libs.firebase.firestore)
+  implementation(libs.firebase.firestore)
 
-  // Uncomment ALL FOUR of the following dependencies together to use Firebase Auth and Google
-  // Sign-In via Credential Manager:
-  // implementation(libs.firebase.auth)
-  // implementation(libs.androidx.credentials)
-  // implementation(libs.androidx.credentials.play.services)
-  // implementation(libs.googleid)
+  // Firebase Auth and Google Sign-In via Credential Manager:
+  implementation(libs.firebase.auth)
+  implementation(libs.androidx.credentials)
+  implementation(libs.androidx.credentials.play.services)
+  implementation(libs.googleid)
   implementation(libs.firebase.appcheck.recaptcha)
   implementation(libs.firebase.appcheck.debug)
   implementation(libs.kotlinx.coroutines.android)
@@ -175,8 +173,12 @@ val coreCoverageIncludes = listOf(
   "com/example/energy_data_br/remote/OverpassService*.class",
   "com/example/energy_data_br/remote/EnergyDataBrClient*.class",
   "com/example/energy_data_br/remote/SnapshotClient*.class",
+  "com/example/energy_data_br/remote/AneelBdgdClient*.class",
   "com/example/energy_data_br/graph/GridTopologyAnalyzer*.class",
-  "com/example/energy_data_br/repository/EnergyDataRepository*.class"
+  "com/example/energy_data_br/repository/EnergyDataRepository*.class",
+  "com/example/telemetry/TelemetryAnalyzer*.class",
+  "com/example/telemetry/TelemetryExporter*.class",
+  "com/example/telemetry/GitHubReleasesClient*.class"
 )
 
 fun JacocoReportBase.configureCoreCoverage() {

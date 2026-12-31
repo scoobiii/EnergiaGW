@@ -245,10 +245,13 @@ fun MapLibreThreeLayerView(
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
                 verticalArrangement = Arrangement.spacedBy(4.dp)
             ) {
-                MapLegendDot(color = StatusVerifiedGreen, label = "OIM Energia")
-                MapLegendDot(color = GridBlue500, label = "OIM Petróleo/Gás")
-                MapLegendDot(color = Color(0xFFA78BFA), label = "OIM Outros (tracej.)")
-                MapLegendDot(color = EthanolAmber600, label = "Logum / Ref. (${state.hubs.size} nós)")
+                MapLegendDot(color = Color(0xFFC084FC), label = "OIM ≥300 kV / SE")
+                MapLegendDot(color = Color(0xFFEF4444), label = "OIM 220–245 kV")
+                MapLegendDot(color = Color(0xFFEAB308), label = "OIM 88–138 kV")
+                MapLegendDot(color = StatusVerifiedGreen, label = "OIM Usinas / <80 kV")
+                MapLegendDot(color = GridBlue500, label = "OIM Óleo/Gás")
+                MapLegendDot(color = Color(0xFFA78BFA), label = "OIM Outros")
+                MapLegendDot(color = EthanolAmber600, label = "Logum (${state.hubs.size} nós)")
                 MapLegendDot(color = StatusErrorRed, label = "Expansão Mauá (tracej.)")
                 MapLegendDot(color = Color(0xFFE879F9), label = "GeoJSON MEx")
             }
@@ -277,6 +280,34 @@ fun MapLibreThreeLayerView(
                 Icon(Icons.Filled.Download, contentDescription = null, modifier = Modifier.size(16.dp))
                 Spacer(modifier = Modifier.width(6.dp))
                 Text("Exportar", maxLines = 1, softWrap = false)
+            }
+            OutlinedButton(
+                onClick = {
+                    val intent = Intent(
+                        Intent.ACTION_VIEW,
+                        Uri.parse("${EnergyCatalog.OPENINFRAMAP_BASE_URL}/${EnergyCatalog.OPENINFRAMAP_ANHANGUERA_HASH}")
+                    )
+                    runCatching { context.startActivity(intent) }
+                },
+                modifier = Modifier.testTag("ml_open_anhanguera_oim")
+            ) {
+                Icon(Icons.Filled.Bolt, contentDescription = null, modifier = Modifier.size(16.dp))
+                Spacer(modifier = Modifier.width(6.dp))
+                Text("SE Anhanguera (88 kV)", maxLines = 1, softWrap = false)
+            }
+            OutlinedButton(
+                onClick = {
+                    val intent = Intent(
+                        Intent.ACTION_VIEW,
+                        Uri.parse(EnergyCatalog.SIN_MAPS_URL)
+                    )
+                    runCatching { context.startActivity(intent) }
+                },
+                modifier = Modifier.testTag("ml_open_external_sin")
+            ) {
+                Icon(Icons.Filled.OpenInBrowser, contentDescription = null, modifier = Modifier.size(16.dp))
+                Spacer(modifier = Modifier.width(6.dp))
+                Text("SIN ONS", maxLines = 1, softWrap = false)
             }
             OutlinedButton(
                 onClick = {
@@ -640,7 +671,14 @@ private fun buildMapLibreHtml(
       setVis('basemap-satellite-labels', st.basemap === 'satellite');
       setVis('basemap-dark', st.basemap === 'dark');
       setVis('basemap-dark-labels', st.basemap === 'dark');
+      setVis('oim-power-plant-fill', st.showOim);
+      setVis('oim-power-plant-point', st.showOim);
+      setVis('oim-power-substation-fill', st.showOim);
+      setVis('oim-power-substation-line', st.showOim);
+      setVis('oim-power-substation-point', st.showOim);
       setVis('oim-power-line', st.showOim);
+      setVis('oim-power-generator', st.showOim);
+      setVis('oim-power-tower', st.showOim);
       setVis('oim-petroleum-pipeline', st.showOim);
       setVis('oim-other-pipeline', st.showOim);
       setVis('edbr-segments-casing', st.showDb);
@@ -799,12 +837,92 @@ private fun buildMapLibreHtml(
           });
 
           mapInstance.addLayer({
+            id: 'oim-power-plant-fill',
+            type: 'fill',
+            source: 'openinframap',
+            'source-layer': 'power_plant',
+            layout: { visibility: '$oimVis' },
+            paint: { 'fill-color': '#10B981', 'fill-opacity': 0.25 }
+          });
+
+          mapInstance.addLayer({
+            id: 'oim-power-plant-point',
+            type: 'circle',
+            source: 'openinframap',
+            'source-layer': 'power_plant_point',
+            layout: { visibility: '$oimVis' },
+            paint: { 'circle-radius': 4.5, 'circle-color': '#10B981', 'circle-stroke-width': 1, 'circle-stroke-color': '#0B1211' }
+          });
+
+          mapInstance.addLayer({
+            id: 'oim-power-substation-fill',
+            type: 'fill',
+            source: 'openinframap',
+            'source-layer': 'power_substation',
+            layout: { visibility: '$oimVis' },
+            paint: { 'fill-color': '#C084FC', 'fill-opacity': 0.30 }
+          });
+
+          mapInstance.addLayer({
+            id: 'oim-power-substation-line',
+            type: 'line',
+            source: 'openinframap',
+            'source-layer': 'power_substation',
+            layout: { visibility: '$oimVis' },
+            paint: { 'line-color': '#C084FC', 'line-width': 1.4, 'line-opacity': 0.85 }
+          });
+
+          mapInstance.addLayer({
+            id: 'oim-power-substation-point',
+            type: 'circle',
+            source: 'openinframap',
+            'source-layer': 'power_substation_point',
+            layout: { visibility: '$oimVis' },
+            paint: { 'circle-radius': 4, 'circle-color': '#C084FC', 'circle-stroke-width': 1, 'circle-stroke-color': '#0B1211' }
+          });
+
+          mapInstance.addLayer({
             id: 'oim-power-line',
             type: 'line',
             source: 'openinframap',
             'source-layer': 'power_line',
             layout: { visibility: '$oimVis' },
-            paint: { 'line-color': '#10B981', 'line-width': 1.2, 'line-opacity': 0.65 }
+            paint: {
+              'line-color': [
+                'case',
+                ['>=', ['to-number', ['get', 'voltage'], 0], 300], '#C084FC',
+                ['>=', ['to-number', ['get', 'voltage'], 0], 200], '#EF4444',
+                ['>=', ['to-number', ['get', 'voltage'], 0], 80], '#EAB308',
+                '#10B981'
+              ],
+              'line-width': [
+                'interpolate', ['linear'], ['zoom'],
+                4, 1.0,
+                10, 1.8,
+                15, 3.0
+              ],
+              'line-opacity': 0.85
+            }
+          });
+
+          mapInstance.addLayer({
+            id: 'oim-power-generator',
+            type: 'circle',
+            source: 'openinframap',
+            'source-layer': 'power_generator',
+            minzoom: 10,
+            layout: { visibility: '$oimVis' },
+            paint: { 'circle-radius': 3.2, 'circle-color': '#2DD4BF', 'circle-opacity': 0.85 }
+          });
+
+          mapInstance.addLayer({
+            id: 'oim-power-tower',
+            type: 'circle',
+            source: 'openinframap',
+            'source-layer': 'power_tower',
+            minzoom: 13,
+            layout: { visibility: '$oimVis' },
+            paint: { 'circle-radius': 2.2, 'circle-color': '#FFFFFF', 'circle-stroke-width': 1.1, 'circle-stroke-color': '#111827' }
           });
 
           mapInstance.addLayer({
@@ -929,6 +1047,31 @@ private fun buildMapLibreHtml(
           };
           mapInstance.on('click', 'edbr-hubs', showHubPopup);
           mapInstance.on('click', 'edbr-hubs-expansion', showHubPopup);
+
+          const showOimPopup = function(e) {
+            const f = e.features && e.features[0];
+            if (!f) return;
+            const p = f.properties || {};
+            const wrap = document.createElement('div');
+            const titleEl = document.createElement('strong');
+            titleEl.textContent = p.name || p.ref || f.sourceLayer || 'Ativo OIM';
+            const metaEl = document.createElement('div');
+            const parts = [];
+            if (p.voltage) parts.push(String(p.voltage) + ' kV');
+            if (p.operator) parts.push(String(p.operator));
+            if (p.source) parts.push(String(p.source));
+            if (p.output) parts.push(String(p.output));
+            metaEl.textContent = parts.length ? parts.join(' · ') : 'Sem tensão/operador no OSM';
+            const noteEl = document.createElement('small');
+            noteEl.textContent = 'OSM/OIM colaborativo. Alimentador 13,8 kV / capacidade real exige BDGD ANEEL ou ONS.';
+            wrap.appendChild(titleEl);
+            wrap.appendChild(metaEl);
+            wrap.appendChild(noteEl);
+            new maplibregl.Popup().setLngLat(e.lngLat).setDOMContent(wrap).addTo(mapInstance);
+          };
+          ['oim-power-line', 'oim-power-substation-fill', 'oim-power-substation-point', 'oim-power-plant-fill', 'oim-power-plant-point'].forEach(function(lid) {
+            mapInstance.on('click', lid, showOimPopup);
+          });
 
           const showSegPopup = function(e) {
             const f = e.features && e.features[0];

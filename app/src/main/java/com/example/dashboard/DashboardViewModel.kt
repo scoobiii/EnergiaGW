@@ -17,6 +17,8 @@ import com.example.energy_data_br.model.PipelineSegment
 import com.example.energy_data_br.model.RepoArchitectureItem
 import com.example.energy_data_br.model.VerificationSnapshot
 import com.example.energy_data_br.model.VerificationStatus
+import com.example.energy_data_br.remote.AneelBdgdClient
+import com.example.energy_data_br.remote.AneelBdgdStatus
 import com.example.energy_data_br.remote.EnergyDataBrClient
 import com.example.energy_data_br.remote.EnergyDataBrServerStatus
 import com.example.energy_data_br.remote.SnapshotClient
@@ -31,13 +33,25 @@ import com.example.harness.model.HarnessValidationResult
 import com.example.harness.model.MapFocusRequest
 import com.example.harness.model.QwenServerStatus
 import com.example.harness.remote.QwenLocalClient
+import com.example.cloud.CloudSessionStore
+import com.example.cloud.CloudSyncStatus
+import com.example.cloud.UserSessionDoc
 import com.example.harness.validation.HarnessDeterministicRouter
 import com.example.harness.validation.HarnessIntentValidator
+import com.example.telemetry.GitHubDownloadsStatus
+import com.example.telemetry.GitHubReleasesClient
+import com.example.telemetry.TelemetryCategory
+import com.example.telemetry.TelemetryEventRecord
+import com.example.telemetry.TelemetryRepository
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
@@ -52,7 +66,8 @@ enum class DashboardTab {
 enum class MapMode {
     SCHEMATIC,
     MAPLIBRE_3_LAYERS,
-    OPEN_INFRA_MAP
+    OPEN_INFRA_MAP,
+    SIN_ONS
 }
 
 enum class MapBasemap(val jsKey: String, val labelPt: String) {
@@ -94,7 +109,14 @@ data class DashboardUiState(
     val harnessMessages: List<HarnessMessage> = emptyList(),
     val energyDataEndpoint: String = EnergyDataBrClient.DEFAULT_BASE_URL,
     val energyDataStatus: EnergyDataBrServerStatus = EnergyDataBrServerStatus.Unknown,
-    val snapshotManifestStatus: SnapshotManifestStatus = SnapshotManifestStatus.Unknown
+    val snapshotManifestStatus: SnapshotManifestStatus = SnapshotManifestStatus.Unknown,
+    val showTelemetrySheet: Boolean = false,
+    val telemetryOptInEnabled: Boolean = false,
+    val telemetryEvents: List<TelemetryEventRecord> = emptyList(),
+    val githubDownloadsStatus: GitHubDownloadsStatus = GitHubDownloadsStatus.Idle,
+    val cloudSyncStatus: CloudSyncStatus = CloudSyncStatus.Idle,
+    val aneelBdgdQuery: String = AneelBdgdClient.DEFAULT_QUERY,
+    val aneelBdgdStatus: AneelBdgdStatus = AneelBdgdStatus.Idle
 ) {
     val latestBySpec: Map<String, VerificationSnapshot>
         get() = verificationHistory.groupBy { it.specId }
@@ -127,7 +149,11 @@ class DashboardViewModel(
     private val repository: EnergyDataRepository,
     private val qwenClient: QwenLocalClient = QwenLocalClient(),
     private val energyDataBrClient: EnergyDataBrClient = EnergyDataBrClient(),
-    private val snapshotClient: SnapshotClient = SnapshotClient()
+    private val snapshotClient: SnapshotClient = SnapshotClient(),
+    private val telemetryRepository: TelemetryRepository? = null,
+    private val githubReleasesClient: GitHubReleasesClient = GitHubReleasesClient(),
+    private val cloudSessionStore: CloudSessionStore? = null,
+    private val aneelBdgdClient: AneelBdgdClient = AneelBdgdClient()
 ) : AndroidViewModel(application) {
 
     constructor(application: Application) : this(
@@ -137,24 +163,231 @@ class DashboardViewModel(
         ),
         qwenClient = QwenLocalClient(),
         energyDataBrClient = EnergyDataBrClient(),
-        snapshotClient = SnapshotClient()
+        snapshotClient = SnapshotClient(),
+        telemetryRepository = TelemetryRepository(
+            telemetryDao = EnergyDatabase.getInstance(application).telemetryDao(),
+            context = application
+        ),
+        githubReleasesClient = GitHubReleasesClient(),
+        cloudSessionStore = null,
+        aneelBdgdClient = AneelBdgdClient()
     )
 
-    private val _localState = MutableStateFlow(DashboardUiState())
+    private val _localState = MutableStateFlow(
+        DashboardUiState(
+            telemetryOptInEnabled = telemetryRepository?.optInEnabled?.value ?: false
+        )
+    )
+    private var cloudSyncJob: Job? = null
+    private var hasHydratedFromCloud = false
+    private var isApplyingCloudSnapshot = false
 
     val uiState: StateFlow<DashboardUiState> = combine(
         _localState,
-        repository.verificationHistory
-    ) { local, history ->
-        local.copy(verificationHistory = history)
+        repository.verificationHistory,
+        telemetryRepository?.recentEvents ?: flowOf(emptyList()),
+        telemetryRepository?.optInEnabled ?: flowOf(false)
+    ) { local, history, events, optIn ->
+        local.copy(
+            verificationHistory = history,
+            telemetryEvents = events,
+            telemetryOptInEnabled = optIn
+        )
     }.stateIn(
         scope = viewModelScope,
         started = SharingStarted.WhileSubscribed(5000),
-        initialValue = DashboardUiState()
+        initialValue = DashboardUiState(
+            telemetryOptInEnabled = telemetryRepository?.optInEnabled?.value ?: false
+        )
     )
+
+    init {
+        startCloudSessionObservation()
+    }
+
+    private fun startCloudSessionObservation() {
+        val store = cloudSessionStore ?: return
+        val uid = store.currentUserId ?: return
+        viewModelScope.launch {
+            store.observeSession(uid)
+                .catch { err ->
+                    if (err is CancellationException) throw err
+                    _localState.update {
+                        it.copy(cloudSyncStatus = CloudSyncStatus.Error(err.localizedMessage ?: "Erro ao ler sessão"))
+                    }
+                }
+                .collect { doc ->
+                    if (doc != null && !hasHydratedFromCloud) {
+                        hasHydratedFromCloud = true
+                        applyCloudSession(doc)
+                    } else if (doc == null && !hasHydratedFromCloud) {
+                        hasHydratedFromCloud = true
+                        scheduleCloudSessionSave()
+                    }
+                }
+        }
+    }
+
+    private fun applyCloudSession(doc: UserSessionDoc) {
+        isApplyingCloudSnapshot = true
+        try {
+            val tab = runCatching { DashboardTab.valueOf(doc.activeTab) }.getOrDefault(DashboardTab.OVERVIEW)
+            val mode = runCatching { MapMode.valueOf(doc.mapMode) }.getOrDefault(MapMode.MAPLIBRE_3_LAYERS)
+            val basemap = runCatching { MapBasemap.valueOf(doc.mapBasemap) }.getOrDefault(MapBasemap.MAP)
+            val oimLayer = runCatching { OimLayer.valueOf(doc.selectedOimLayer) }.getOrDefault(OimLayer.OIL_GAS)
+            val checkedSet = doc.checkedChecklistIds.toSet()
+            telemetryRepository?.setOptIn(doc.telemetryOptIn)
+            _localState.update { state ->
+                val validHub = state.hubs.any { it.id == doc.selectedHubId }
+                state.copy(
+                    activeTab = tab,
+                    mapMode = mode,
+                    mapBasemap = basemap,
+                    selectedHubId = if (validHub) doc.selectedHubId else state.selectedHubId,
+                    selectedOimLayer = oimLayer,
+                    mlShowOpenInfraMap = doc.showOpenInfraMap,
+                    mlShowEnergyDataBr = doc.showEnergyDataBr,
+                    mlShowMexPlanning = doc.showMexPlanning,
+                    telemetryOptInEnabled = doc.telemetryOptIn,
+                    checklist = state.checklist.map { item ->
+                        item.copy(isChecked = checkedSet.contains(item.id))
+                    },
+                    cloudSyncStatus = CloudSyncStatus.Synced(
+                        doc.updatedAt?.toDate()?.time ?: System.currentTimeMillis()
+                    )
+                )
+            }
+        } finally {
+            isApplyingCloudSnapshot = false
+        }
+    }
+
+    private fun scheduleCloudSessionSave() {
+        val store = cloudSessionStore ?: return
+        val uid = store.currentUserId ?: return
+        if (isApplyingCloudSnapshot) return
+        cloudSyncJob?.cancel()
+        cloudSyncJob = viewModelScope.launch {
+            delay(450)
+            val snap = _localState.value
+            val optIn = telemetryRepository?.optInEnabled?.value ?: snap.telemetryOptInEnabled
+            _localState.update { it.copy(cloudSyncStatus = CloudSyncStatus.Syncing) }
+            val sessionDoc = UserSessionDoc(
+                userId = uid,
+                activeTab = snap.activeTab.name,
+                mapMode = snap.mapMode.name,
+                mapBasemap = snap.mapBasemap.name,
+                selectedHubId = snap.selectedHubId,
+                selectedOimLayer = snap.selectedOimLayer.name,
+                showOpenInfraMap = snap.mlShowOpenInfraMap,
+                showEnergyDataBr = snap.mlShowEnergyDataBr,
+                showMexPlanning = snap.mlShowMexPlanning,
+                telemetryOptIn = optIn,
+                checkedChecklistIds = snap.checklist.filter { it.isChecked }.map { it.id }.take(30)
+            )
+            store.saveSession(sessionDoc).fold(
+                onSuccess = {
+                    _localState.update { it.copy(cloudSyncStatus = CloudSyncStatus.Synced(System.currentTimeMillis())) }
+                },
+                onFailure = { err ->
+                    _localState.update {
+                        it.copy(cloudSyncStatus = CloudSyncStatus.Error(err.localizedMessage ?: "Erro ao salvar sessão"))
+                    }
+                }
+            )
+        }
+    }
+
+    private fun recordTelemetry(
+        category: TelemetryCategory,
+        actionKey: String,
+        detail: String,
+        isError: Boolean = false,
+        latencyMs: Long? = null
+    ) {
+        val repo = telemetryRepository
+        val optedIn = repo?.optInEnabled?.value ?: _localState.value.telemetryOptInEnabled
+        if (!optedIn) return
+        viewModelScope.launch {
+            repo?.recordIfOptedIn(category, actionKey, detail, isError, latencyMs)
+            val store = cloudSessionStore
+            if (store != null && store.currentUserId != null) {
+                store.recordTelemetryEvent(
+                    TelemetryEventRecord(
+                        category = category,
+                        actionKey = actionKey.take(64),
+                        detail = detail.take(240),
+                        isError = isError,
+                        latencyMs = latencyMs
+                    )
+                )
+            }
+        }
+    }
+
+    fun openTelemetrySheet() {
+        _localState.update { it.copy(showTelemetrySheet = true) }
+        if (_localState.value.githubDownloadsStatus is GitHubDownloadsStatus.Idle) {
+            refreshGitHubDownloads()
+        }
+    }
+
+    fun closeTelemetrySheet() {
+        _localState.update { it.copy(showTelemetrySheet = false) }
+    }
+
+    fun setTelemetryOptIn(enabled: Boolean) {
+        telemetryRepository?.setOptIn(enabled)
+        _localState.update {
+            it.copy(
+                telemetryOptInEnabled = enabled,
+                statusBannerMessage = if (enabled) {
+                    "Telemetria opt-in ativada (Room + Firestore do seu UID)."
+                } else {
+                    "Telemetria opt-in pausada."
+                }
+            )
+        }
+        scheduleCloudSessionSave()
+    }
+
+    fun clearTelemetryData() {
+        viewModelScope.launch {
+            telemetryRepository?.clearAll()
+            cloudSessionStore?.clearTelemetryEvents()
+            _localState.update { it.copy(statusBannerMessage = "Eventos de telemetria removidos.") }
+        }
+    }
+
+    fun refreshGitHubDownloads() {
+        if (_localState.value.githubDownloadsStatus is GitHubDownloadsStatus.Loading) return
+        viewModelScope.launch {
+            _localState.update { it.copy(githubDownloadsStatus = GitHubDownloadsStatus.Loading) }
+            val result = githubReleasesClient.fetchDownloadStats()
+            _localState.update { it.copy(githubDownloadsStatus = result) }
+            when (result) {
+                is GitHubDownloadsStatus.Loaded -> recordTelemetry(
+                    category = TelemetryCategory.NETWORK,
+                    actionKey = "github_downloads",
+                    detail = "${result.totalDownloadsAll} download(s) lido(s) do GitHub Releases",
+                    isError = !result.partialError.isNullOrBlank(),
+                    latencyMs = result.latencyMs
+                )
+                is GitHubDownloadsStatus.Error -> recordTelemetry(
+                    category = TelemetryCategory.ERROR,
+                    actionKey = "github_downloads",
+                    detail = result.reason,
+                    isError = true
+                )
+                else -> Unit
+            }
+        }
+    }
 
     fun selectTab(tab: DashboardTab) {
         _localState.update { it.copy(activeTab = tab) }
+        recordTelemetry(TelemetryCategory.NAVIGATION, "tab:${tab.name}", "Aba alterada para ${tab.name}")
+        scheduleCloudSessionSave()
     }
 
     fun selectSource(sourceId: String?) {
@@ -165,10 +398,14 @@ class DashboardViewModel(
 
     fun setMapMode(mode: MapMode) {
         _localState.update { it.copy(mapMode = mode) }
+        recordTelemetry(TelemetryCategory.MAP, "map_mode:${mode.name}", "Modo de mapa alterado")
+        scheduleCloudSessionSave()
     }
 
     fun setMapBasemap(basemap: MapBasemap) {
         _localState.update { it.copy(mapBasemap = basemap) }
+        recordTelemetry(TelemetryCategory.MAP, "basemap:${basemap.jsKey}", "Base alterada para ${basemap.labelPt}")
+        scheduleCloudSessionSave()
     }
 
     fun toggleEthanolLayer() {
@@ -185,14 +422,20 @@ class DashboardViewModel(
 
     fun toggleMlOpenInfraMap() {
         _localState.update { it.copy(mlShowOpenInfraMap = !it.mlShowOpenInfraMap) }
+        recordTelemetry(TelemetryCategory.LAYER, "layer:openinframap", "Alternada camada OpenInfraMap")
+        scheduleCloudSessionSave()
     }
 
     fun toggleMlEnergyDataBr() {
         _localState.update { it.copy(mlShowEnergyDataBr = !it.mlShowEnergyDataBr) }
+        recordTelemetry(TelemetryCategory.LAYER, "layer:energy_data_br", "Alternada camada Energy Data BR")
+        scheduleCloudSessionSave()
     }
 
     fun toggleMlMexPlanning() {
         _localState.update { it.copy(mlShowMexPlanning = !it.mlShowMexPlanning) }
+        recordTelemetry(TelemetryCategory.LAYER, "layer:mex_planning", "Alternada camada Planejamento MEx")
+        scheduleCloudSessionSave()
     }
 
     fun importMexGeoJson(fileName: String, rawBytes: ByteArray) {
@@ -206,11 +449,23 @@ class DashboardViewModel(
                         statusBannerMessage = "Camada MEx carregada: ${parsed.layer.featureCount} feição(ões) · ${parsed.layer.sha256.take(8)}…"
                     )
                 }
+                recordTelemetry(
+                    TelemetryCategory.IMPORT_EXPORT,
+                    "import_mex_geojson",
+                    "${parsed.layer.featureCount} feição(ões) importada(s)"
+                )
+                scheduleCloudSessionSave()
             }
             is GeoJsonParseResult.Invalid -> {
                 _localState.update {
                     it.copy(statusBannerMessage = "GeoJSON rejeitado: ${parsed.reason}")
                 }
+                recordTelemetry(
+                    TelemetryCategory.ERROR,
+                    "import_mex_geojson",
+                    parsed.reason,
+                    isError = true
+                )
             }
         }
     }
@@ -235,10 +490,14 @@ class DashboardViewModel(
 
     fun selectHub(hubId: String) {
         _localState.update { it.copy(selectedHubId = hubId) }
+        recordTelemetry(TelemetryCategory.MAP, "hub:$hubId", "Polo focado: $hubId")
+        scheduleCloudSessionSave()
     }
 
     fun selectOimLayer(layer: OimLayer) {
         _localState.update { it.copy(selectedOimLayer = layer) }
+        recordTelemetry(TelemetryCategory.LAYER, "oim_layer:${layer.name}", "Web OIM: ${layer.labelPt}")
+        scheduleCloudSessionSave()
     }
 
     fun toggleChecklistItem(id: String) {
@@ -249,6 +508,7 @@ class DashboardViewModel(
                 }
             )
         }
+        scheduleCloudSessionSave()
     }
 
     fun dismissBanner() {
@@ -259,7 +519,16 @@ class DashboardViewModel(
         if (_localState.value.runningCheckIds.contains(spec.id)) return
         viewModelScope.launch {
             _localState.update { it.copy(runningCheckIds = it.runningCheckIds + spec.id) }
+            val startMs = System.currentTimeMillis()
             val result = repository.executeOverpassCheck(spec)
+            val elapsedMs = (System.currentTimeMillis() - startMs).coerceAtLeast(0L)
+            recordTelemetry(
+                category = if (result.status == VerificationStatus.OFFLINE_ERROR) TelemetryCategory.ERROR else TelemetryCategory.NETWORK,
+                actionKey = "overpass:${spec.id}",
+                detail = result.errorMessage ?: "${result.elementCount} elem. (${result.status.labelPt})",
+                isError = result.status == VerificationStatus.OFFLINE_ERROR,
+                latencyMs = elapsedMs
+            )
             _localState.update { state ->
                 val message = when (result.status) {
                     VerificationStatus.VERIFIED_OSM -> "${spec.osmTagHint}: ${result.elementCount} elemento(s) retornado(s)."
@@ -347,7 +616,20 @@ class DashboardViewModel(
         val endpoint = _localState.value.energyDataEndpoint
         viewModelScope.launch {
             _localState.update { it.copy(energyDataStatus = EnergyDataBrServerStatus.Checking) }
+            val startMs = System.currentTimeMillis()
             val status = energyDataBrClient.checkHealth(endpoint)
+            val elapsedMs = (System.currentTimeMillis() - startMs).coerceAtLeast(0L)
+            recordTelemetry(
+                category = if (status is EnergyDataBrServerStatus.Offline) TelemetryCategory.ERROR else TelemetryCategory.NETWORK,
+                actionKey = "energy_data_br_health",
+                detail = when (status) {
+                    is EnergyDataBrServerStatus.Online -> status.summary
+                    is EnergyDataBrServerStatus.Offline -> status.reason
+                    else -> status.javaClass.simpleName
+                },
+                isError = status is EnergyDataBrServerStatus.Offline,
+                latencyMs = elapsedMs
+            )
             _localState.update { it.copy(energyDataStatus = status) }
         }
     }
@@ -355,8 +637,49 @@ class DashboardViewModel(
     fun checkRemoteSnapshot() {
         viewModelScope.launch {
             _localState.update { it.copy(snapshotManifestStatus = SnapshotManifestStatus.Checking) }
+            val startMs = System.currentTimeMillis()
             val status = snapshotClient.fetchManifest()
+            val elapsedMs = (System.currentTimeMillis() - startMs).coerceAtLeast(0L)
+            recordTelemetry(
+                category = if (status is SnapshotManifestStatus.Offline) TelemetryCategory.ERROR else TelemetryCategory.NETWORK,
+                actionKey = "snapshot_manifest",
+                detail = when (status) {
+                    is SnapshotManifestStatus.Loaded -> "${status.manifest.artifacts.size} artefato(s)"
+                    is SnapshotManifestStatus.Offline -> status.reason
+                    else -> status.javaClass.simpleName
+                },
+                isError = status is SnapshotManifestStatus.Offline,
+                latencyMs = elapsedMs
+            )
             _localState.update { it.copy(snapshotManifestStatus = status) }
+        }
+    }
+
+    fun selectAneelBdgdQuery(query: String) {
+        _localState.update { it.copy(aneelBdgdQuery = query) }
+    }
+
+    fun fetchAneelBdgd(query: String = _localState.value.aneelBdgdQuery) {
+        if (_localState.value.aneelBdgdStatus is AneelBdgdStatus.Loading) return
+        viewModelScope.launch {
+            _localState.update { it.copy(aneelBdgdQuery = query, aneelBdgdStatus = AneelBdgdStatus.Loading) }
+            val result = aneelBdgdClient.searchPackages(query)
+            _localState.update { it.copy(aneelBdgdStatus = result) }
+            when (result) {
+                is AneelBdgdStatus.Loaded -> recordTelemetry(
+                    category = TelemetryCategory.NETWORK,
+                    actionKey = "aneel_bdgd_search",
+                    detail = "${result.totalMatched} pacote(s) para '$query'",
+                    latencyMs = result.latencyMs
+                )
+                is AneelBdgdStatus.Error -> recordTelemetry(
+                    category = TelemetryCategory.ERROR,
+                    actionKey = "aneel_bdgd_search",
+                    detail = result.reason,
+                    isError = true
+                )
+                else -> Unit
+            }
         }
     }
 

@@ -1,5 +1,6 @@
 package com.example
 
+import android.app.Application
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
@@ -8,9 +9,9 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
-import androidx.activity.viewModels
 import androidx.compose.animation.Crossfade
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -29,14 +30,20 @@ import androidx.compose.material.icons.filled.Map
 import androidx.compose.material.icons.filled.Memory
 import androidx.compose.material.icons.filled.Storage
 import androidx.compose.material.icons.filled.Thermostat
+import androidx.compose.material.icons.outlined.AccountCircle
 import androidx.compose.material.icons.outlined.AccountTree
 import androidx.compose.material.icons.outlined.Dashboard
 import androidx.compose.material.icons.outlined.Info
+import androidx.compose.material.icons.outlined.Insights
+import androidx.compose.material.icons.automirrored.outlined.Logout
 import androidx.compose.material.icons.outlined.Map
 import androidx.compose.material.icons.outlined.Storage
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Badge
 import androidx.compose.material3.BadgedBox
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -53,11 +60,15 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
@@ -66,12 +77,22 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.viewmodel.compose.viewModel
+import androidx.lifecycle.viewmodel.initializer
+import androidx.lifecycle.viewmodel.viewModelFactory
+import com.example.cloud.AuthScreen
+import com.example.cloud.CloudSessionRepository
+import com.example.cloud.attemptAutoSignIn
+import com.example.cloud.performGoogleSignIn
+import com.example.cloud.signOutGoogle
 import com.example.dashboard.DashboardTab
 import com.example.dashboard.DashboardViewModel
 import com.example.dashboard.ui.screens.ArchitectureScreen
 import com.example.dashboard.ui.screens.InfraMapScreen
 import com.example.dashboard.ui.screens.OverviewScreen
 import com.example.dashboard.ui.screens.PipelinesDataScreen
+import com.example.energy_data_br.local.EnergyDatabase
+import com.example.energy_data_br.repository.EnergyDataRepository
 import com.example.harness.data.AuditReceiptExporter
 import com.example.harness.data.GlobalWarmEngine
 import com.example.harness.data.GlobalWarmInput
@@ -79,19 +100,116 @@ import com.example.harness.data.GlobalWarmSnapshot
 import com.example.harness.model.QwenServerStatus
 import com.example.harness.ui.GlobalWarmSheet
 import com.example.harness.ui.HarnessAssistantSheet
+import com.example.telemetry.TelemetryAnalyzer
+import com.example.telemetry.TelemetryExporter
+import com.example.telemetry.TelemetryRepository
+import com.example.telemetry.ui.TelemetrySheet
 import com.example.ui.theme.MatrizBrTheme
 import com.example.ui.theme.StatusVerifiedGreen
+import com.google.firebase.Firebase
+import com.google.firebase.auth.FirebaseAuth
+import com.google.firebase.auth.FirebaseUser
+import com.google.firebase.auth.auth
+import kotlinx.coroutines.launch
 
 class MainActivity : ComponentActivity() {
-
-    private val viewModel: DashboardViewModel by viewModels()
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         setContent {
             MatrizBrTheme {
-                MatrizBrApp(viewModel = viewModel)
+                MatrizBrAuthGate()
+            }
+        }
+    }
+}
+
+@Composable
+private fun MatrizBrAuthGate() {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var currentUser by remember { mutableStateOf<FirebaseUser?>(runCatching { Firebase.auth.currentUser }.getOrNull()) }
+    var isCheckingAuth by remember { mutableStateOf(currentUser == null) }
+    var isSigningIn by remember { mutableStateOf(false) }
+    var authError by remember { mutableStateOf<String?>(null) }
+
+    DisposableEffect(Unit) {
+        val auth = runCatching { Firebase.auth }.getOrNull() ?: return@DisposableEffect onDispose {}
+        val listener = FirebaseAuth.AuthStateListener { firebaseAuth ->
+            currentUser = firebaseAuth.currentUser
+        }
+        auth.addAuthStateListener(listener)
+        onDispose { auth.removeAuthStateListener(listener) }
+    }
+
+    LaunchedEffect(Unit) {
+        if (currentUser == null) {
+            attemptAutoSignIn(context)?.let { user ->
+                currentUser = user
+            }
+        }
+        isCheckingAuth = false
+    }
+
+    when {
+        isCheckingAuth -> {
+            Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                CircularProgressIndicator()
+            }
+        }
+        currentUser == null -> {
+            AuthScreen(
+                isLoading = isSigningIn,
+                errorMessage = authError,
+                onGoogleSignInClick = {
+                    if (isSigningIn) return@AuthScreen
+                    authError = null
+                    isSigningIn = true
+                    scope.launch {
+                        performGoogleSignIn(context)
+                            .onSuccess { user ->
+                                currentUser = user
+                            }
+                            .onFailure { err ->
+                                authError = err.localizedMessage ?: "Falha ao autenticar com Google."
+                            }
+                        isSigningIn = false
+                    }
+                }
+            )
+        }
+        else -> {
+            val activeUser = currentUser!!
+            key(activeUser.uid) {
+                val app = context.applicationContext as Application
+                val factory = remember(activeUser.uid) {
+                    viewModelFactory {
+                        initializer {
+                            val db = EnergyDatabase.getInstance(app)
+                            DashboardViewModel(
+                                application = app,
+                                repository = EnergyDataRepository(verificationDao = db.verificationDao()),
+                                telemetryRepository = TelemetryRepository(
+                                    telemetryDao = db.telemetryDao(),
+                                    context = app
+                                ),
+                                cloudSessionStore = CloudSessionRepository(app)
+                            )
+                        }
+                    }
+                }
+                val vm: DashboardViewModel = viewModel(key = activeUser.uid, factory = factory)
+                MatrizBrApp(
+                    viewModel = vm,
+                    userEmail = activeUser.email,
+                    onSignOut = {
+                        scope.launch {
+                            signOutGoogle(context)
+                            currentUser = null
+                        }
+                    }
+                )
             }
         }
     }
@@ -114,12 +232,17 @@ private val navDestinations = listOf(
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun MatrizBrApp(viewModel: DashboardViewModel) {
+private fun MatrizBrApp(
+    viewModel: DashboardViewModel,
+    userEmail: String? = null,
+    onSignOut: () -> Unit = {}
+) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val context = LocalContext.current
     val snackbarHostState = remember { SnackbarHostState() }
     var showAboutDialog by remember { mutableStateOf(false) }
     var showGlobalWarmSheet by remember { mutableStateOf(false) }
+    var showAccountMenu by remember { mutableStateOf(false) }
 
     val copyReceiptToClipboard: (GlobalWarmSnapshot) -> Unit = { snapshot ->
         val (json, digest) = AuditReceiptExporter.buildReceiptJson(
@@ -130,6 +253,19 @@ private fun MatrizBrApp(viewModel: DashboardViewModel) {
         val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
         clipboard.setPrimaryClip(ClipData.newPlainText("Matriz BR Audit Receipt", json))
         viewModel.notifyMessage("Recibo SHA-256 copiado (${digest.take(12)}…)")
+    }
+
+    val copyTelemetryReport: () -> Unit = {
+        val summary = TelemetryAnalyzer.summarize(state.telemetryEvents)
+        val (json, digest) = TelemetryExporter.buildReportJson(
+            optInEnabled = state.telemetryOptInEnabled,
+            summary = summary,
+            events = state.telemetryEvents,
+            downloadsStatus = state.githubDownloadsStatus
+        )
+        val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+        clipboard.setPrimaryClip(ClipData.newPlainText("Matriz BR UX Telemetry", json))
+        viewModel.notifyMessage("Relatório UX copiado (SHA-256 ${digest.take(12)}…)")
     }
 
     LaunchedEffect(state.statusBannerMessage) {
@@ -151,19 +287,19 @@ private fun MatrizBrApp(viewModel: DashboardViewModel) {
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(
-                        text = "Matriz BR v1.0 · Visualizador da matriz energética e auditoria cartográfica.",
+                        text = "Matriz BR v1.1 · Visualizador da matriz energética e auditoria cartográfica.",
                         style = MaterialTheme.typography.titleSmall
                     )
                     Text(
-                        text = "Privacidade: nenhum dado pessoal, localização GPS ou login é coletado. Apenas os arquivos .geojson escolhidos explicitamente via seletor do Android são lidos.",
+                        text = "Conta e sessão: Google Sign-In (Credential Manager) salva aba ativa, camadas, polo focado, checklist e opt-in de telemetria no Cloud Firestore, isolados estritamente pelo seu UID.",
                         style = MaterialTheme.typography.bodySmall
                     )
                     Text(
-                        text = "Fontes e licença: EPE · BEN 2025 (ano-base 2024); OpenStreetMap / Overpass / OpenInfraMap sob ODbL 1.0 © OpenStreetMap contributors (descoberta colaborativa, não oficial).",
+                        text = "Telemetria e downloads: coleta UX é opt-in (desligada por padrão) e pode ser apagada a qualquer momento. Contadores de download vêm da API pública do GitHub Releases (scoobiii/EnergiaGW).",
                         style = MaterialTheme.typography.bodySmall
                     )
                     Text(
-                        text = "Cache local: auditorias Overpass ficam somente neste dispositivo em banco Room.",
+                        text = "Fontes e licença: EPE · BEN 2025 (ano-base 2024); OpenStreetMap / Overpass / OpenInfraMap sob ODbL 1.0 © OpenStreetMap contributors (descoberta colaborativa, não oficial). Cache Overpass fica local em Room.",
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -198,6 +334,21 @@ private fun MatrizBrApp(viewModel: DashboardViewModel) {
             ethanolStatusLabel = state.overallEthanolStatus.labelPt,
             onDismiss = { showGlobalWarmSheet = false },
             onCopyReceipt = copyReceiptToClipboard
+        )
+    }
+
+    if (state.showTelemetrySheet) {
+        TelemetrySheet(
+            optInEnabled = state.telemetryOptInEnabled,
+            events = state.telemetryEvents,
+            downloadsStatus = state.githubDownloadsStatus,
+            cloudSyncStatus = state.cloudSyncStatus,
+            userEmail = userEmail,
+            onToggleOptIn = viewModel::setTelemetryOptIn,
+            onFetchDownloads = viewModel::refreshGitHubDownloads,
+            onCopyReportJson = copyTelemetryReport,
+            onClearTelemetry = viewModel::clearTelemetryData,
+            onDismiss = viewModel::closeTelemetrySheet
         )
     }
 
@@ -246,6 +397,31 @@ private fun MatrizBrApp(viewModel: DashboardViewModel) {
                     },
                     actions = {
                         IconButton(
+                            onClick = viewModel::openTelemetrySheet,
+                            modifier = Modifier.testTag("telemetry_top_btn")
+                        ) {
+                            if (state.telemetryOptInEnabled) {
+                                BadgedBox(
+                                    badge = {
+                                        Badge(
+                                            containerColor = StatusVerifiedGreen,
+                                            modifier = Modifier.size(9.dp)
+                                        )
+                                    }
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Outlined.Insights,
+                                        contentDescription = "Telemetria UX e Downloads (opt-in ativo)"
+                                    )
+                                }
+                            } else {
+                                Icon(
+                                    imageVector = Icons.Outlined.Insights,
+                                    contentDescription = "Telemetria UX e Downloads"
+                                )
+                            }
+                        }
+                        IconButton(
                             onClick = { showGlobalWarmSheet = true },
                             modifier = Modifier.testTag("global_warm_btn")
                         ) {
@@ -286,6 +462,36 @@ private fun MatrizBrApp(viewModel: DashboardViewModel) {
                             Icon(
                                 imageVector = Icons.Outlined.Info,
                                 contentDescription = "Sobre e política de privacidade"
+                            )
+                        }
+                        IconButton(
+                            onClick = { showAccountMenu = true },
+                            modifier = Modifier.testTag("account_menu_btn")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Outlined.AccountCircle,
+                                contentDescription = "Conta Google e sair"
+                            )
+                        }
+                        DropdownMenu(
+                            expanded = showAccountMenu,
+                            onDismissRequest = { showAccountMenu = false }
+                        ) {
+                            if (!userEmail.isNullOrBlank()) {
+                                DropdownMenuItem(
+                                    text = { Text(userEmail, style = MaterialTheme.typography.labelMedium) },
+                                    onClick = { showAccountMenu = false },
+                                    enabled = false
+                                )
+                            }
+                            DropdownMenuItem(
+                                text = { Text("Sair da conta") },
+                                leadingIcon = { Icon(Icons.AutoMirrored.Outlined.Logout, contentDescription = null) },
+                                onClick = {
+                                    showAccountMenu = false
+                                    onSignOut()
+                                },
+                                modifier = Modifier.testTag("sign_out_menu_item")
                             )
                         }
                     },
@@ -384,11 +590,14 @@ private fun MatrizBrApp(viewModel: DashboardViewModel) {
                             onRunCheck = viewModel::runSingleCheck,
                             onRunAll = viewModel::runFullOsmAudit,
                             onClearHistory = viewModel::clearVerificationCache,
-                            onCheckSnapshot = viewModel::checkRemoteSnapshot
+                            onCheckSnapshot = viewModel::checkRemoteSnapshot,
+                            onSelectBdgdQuery = viewModel::selectAneelBdgdQuery,
+                            onFetchBdgd = viewModel::fetchAneelBdgd
                         )
                         DashboardTab.ARCHITECTURE -> ArchitectureScreen(
                             state = state,
-                            onToggleChecklist = viewModel::toggleChecklistItem
+                            onToggleChecklist = viewModel::toggleChecklistItem,
+                            onOpenTelemetry = viewModel::openTelemetrySheet
                         )
                     }
                 }

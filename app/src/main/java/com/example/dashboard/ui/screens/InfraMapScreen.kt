@@ -122,7 +122,7 @@ fun InfraMapScreen(
             .padding(horizontal = 16.dp, vertical = 12.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
-        // 3-mode switcher: MapLibre nativo (3 camadas), Esquemático offline, Web OIM
+        // 4-mode switcher: MapLibre nativo, Esquemático offline, Web OIM, SIN ONS
         SingleChoiceSegmentedButtonRow(
             modifier = Modifier
                 .fillMaxWidth()
@@ -131,12 +131,12 @@ fun InfraMapScreen(
             SegmentedButton(
                 selected = state.mapMode == MapMode.MAPLIBRE_3_LAYERS,
                 onClick = { onMapModeChange(MapMode.MAPLIBRE_3_LAYERS) },
-                shape = SegmentedButtonDefaults.itemShape(index = 0, count = 3),
+                shape = SegmentedButtonDefaults.itemShape(index = 0, count = 4),
                 modifier = Modifier.testTag("map_mode_maplibre_btn")
             ) {
                 Text(
                     text = "MapLibre",
-                    style = MaterialTheme.typography.labelMedium,
+                    style = MaterialTheme.typography.labelSmall,
                     maxLines = 1,
                     softWrap = false
                 )
@@ -144,12 +144,12 @@ fun InfraMapScreen(
             SegmentedButton(
                 selected = state.mapMode == MapMode.SCHEMATIC,
                 onClick = { onMapModeChange(MapMode.SCHEMATIC) },
-                shape = SegmentedButtonDefaults.itemShape(index = 1, count = 3),
+                shape = SegmentedButtonDefaults.itemShape(index = 1, count = 4),
                 modifier = Modifier.testTag("map_mode_schematic_btn")
             ) {
                 Text(
-                    text = stringResource(R.string.map_mode_schematic),
-                    style = MaterialTheme.typography.labelMedium,
+                    text = "Esquem.",
+                    style = MaterialTheme.typography.labelSmall,
                     maxLines = 1,
                     softWrap = false
                 )
@@ -157,12 +157,25 @@ fun InfraMapScreen(
             SegmentedButton(
                 selected = state.mapMode == MapMode.OPEN_INFRA_MAP,
                 onClick = { onMapModeChange(MapMode.OPEN_INFRA_MAP) },
-                shape = SegmentedButtonDefaults.itemShape(index = 2, count = 3),
+                shape = SegmentedButtonDefaults.itemShape(index = 2, count = 4),
                 modifier = Modifier.testTag("map_mode_oim_btn")
             ) {
                 Text(
                     text = "Web OIM",
-                    style = MaterialTheme.typography.labelMedium,
+                    style = MaterialTheme.typography.labelSmall,
+                    maxLines = 1,
+                    softWrap = false
+                )
+            }
+            SegmentedButton(
+                selected = state.mapMode == MapMode.SIN_ONS,
+                onClick = { onMapModeChange(MapMode.SIN_ONS) },
+                shape = SegmentedButtonDefaults.itemShape(index = 3, count = 4),
+                modifier = Modifier.testTag("map_mode_sin_ons_btn")
+            ) {
+                Text(
+                    text = "SIN ONS",
+                    style = MaterialTheme.typography.labelSmall,
                     maxLines = 1,
                     softWrap = false
                 )
@@ -194,6 +207,10 @@ fun InfraMapScreen(
                 selectedLayer = state.selectedOimLayer,
                 onSelectOimLayer = onSelectOimLayer,
                 onSwitchToMapLibre = { onMapModeChange(MapMode.MAPLIBRE_3_LAYERS) },
+                onOpenDataAudit = onOpenDataAudit,
+                modifier = Modifier.weight(1f)
+            )
+            MapMode.SIN_ONS -> SinOnsWebView(
                 onOpenDataAudit = onOpenDataAudit,
                 modifier = Modifier.weight(1f)
             )
@@ -629,6 +646,7 @@ private fun OpenInfraMapWebView(
             "Brasil" to EnergyCatalog.OPENINFRAMAP_BRAZIL_HASH,
             "Eixo MG–SP–RJ" to "#7/-22.20/-46.20",
             "RMSP / ABC / SJC" to "#9/-23.48/-46.38",
+            "SE Anhanguera / 88 kV" to EnergyCatalog.OPENINFRAMAP_ANHANGUERA_HASH,
             "Paulínia / REPLAN" to "#11/-22.73/-47.15"
         )
     }
@@ -698,10 +716,14 @@ private fun OpenInfraMapWebView(
             }
         } else {
             Text(
-                text = "Dica: no menu de camadas do próprio OpenInfraMap abaixo, ative \"${selectedLayer.labelPt}\".",
+                text = "Dica: no menu de camadas do OpenInfraMap abaixo, ative \"${selectedLayer.labelPt}\".",
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
+        }
+
+        if (selectedLayer == OimLayer.POWER || focusHash == EnergyCatalog.OPENINFRAMAP_ANHANGUERA_HASH) {
+            VoltageHierarchyCard(onOpenBdgd = onOpenDataAudit)
         }
 
         Row(
@@ -842,6 +864,249 @@ private fun OpenInfraMapWebView(
                                 Icon(Icons.Filled.Refresh, contentDescription = null, modifier = Modifier.size(18.dp))
                                 Spacer(modifier = Modifier.width(6.dp))
                                 Text(stringResource(R.string.map_retry))
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun VoltageHierarchyCard(onOpenBdgd: () -> Unit = {}) {
+    Surface(
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag("voltage_hierarchy_card"),
+        shape = RoundedCornerShape(12.dp),
+        color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.45f),
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.secondary.copy(alpha = 0.35f))
+    ) {
+        Column(
+            modifier = Modifier.padding(10.dp),
+            verticalArrangement = Arrangement.spacedBy(3.dp)
+        ) {
+            Text(
+                text = "Por que o 88 kV não mostra a cabine de 13,8 kV?",
+                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                color = MaterialTheme.colorScheme.onSurface
+            )
+            Text(
+                text = "1) 345/230 kV (SIN / ISA CTEEP, ex.: SE Anhanguera) → rebaixa para 88 kV (subtransmissão Enel SP).",
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            Text(
+                text = "2) ETD da Enel SP (88 → 13,8 kV) → alimenta a rede primária de média tensão da rua.",
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            Text(
+                text = "3) Cabine primária (cliente, 13,8 kV → 380/220 V): o alimentador exato e a capacidade não constam no OSM/OIM (exigem BDGD ANEEL ou carta de viabilidade Enel).",
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            Spacer(modifier = Modifier.height(4.dp))
+            OutlinedButton(
+                onClick = onOpenBdgd,
+                modifier = Modifier.testTag("voltage_open_bdgd_btn")
+            ) {
+                Text("Consultar BDGD ANEEL em Dados", maxLines = 1, softWrap = false)
+            }
+        }
+    }
+}
+
+@SuppressLint("SetJavaScriptEnabled")
+@Composable
+private fun SinOnsWebView(
+    onOpenDataAudit: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val context = LocalContext.current
+    var isLoading by remember { mutableStateOf(true) }
+    var hasError by remember { mutableStateOf(false) }
+    var reloadNonce by remember { mutableIntStateOf(0) }
+    val targetUrl = EnergyCatalog.SIN_MAPS_URL
+
+    Column(
+        modifier = modifier.fillMaxWidth(),
+        verticalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        Surface(
+            modifier = Modifier.fillMaxWidth(),
+            shape = RoundedCornerShape(12.dp),
+            color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.45f),
+            border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.35f))
+        ) {
+            Column(
+                modifier = Modifier.padding(10.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
+                Text(
+                    text = "SIN Maps oficial (ONS · sig.ons.org.br)",
+                    style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                    color = MaterialTheme.colorScheme.onSurface
+                )
+                Text(
+                    text = "Exibe subestações, linhas de transmissão (230/345/440/500 kV e HVDC) e usinas do SIN. Use o ícone de camadas dentro do mapa.",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+        }
+
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            OutlinedButton(
+                onClick = {
+                    val intent = Intent(Intent.ACTION_VIEW, Uri.parse(targetUrl))
+                    runCatching { context.startActivity(intent) }
+                },
+                modifier = Modifier.testTag("sin_open_external_btn")
+            ) {
+                Icon(Icons.Filled.OpenInBrowser, contentDescription = null, modifier = Modifier.size(16.dp))
+                Spacer(modifier = Modifier.width(6.dp))
+                Text("Abrir SIN Maps", maxLines = 1, softWrap = false)
+            }
+            OutlinedButton(
+                onClick = {
+                    val intent = Intent(Intent.ACTION_VIEW, Uri.parse(EnergyCatalog.ONS_OPEN_DATA_URL))
+                    runCatching { context.startActivity(intent) }
+                },
+                modifier = Modifier.testTag("sin_open_data_portal_btn")
+            ) {
+                Icon(Icons.Filled.OpenInBrowser, contentDescription = null, modifier = Modifier.size(16.dp))
+                Spacer(modifier = Modifier.width(6.dp))
+                Text("Dados Abertos ONS", maxLines = 1, softWrap = false)
+            }
+            OutlinedButton(
+                onClick = onOpenDataAudit,
+                modifier = Modifier.testTag("sin_open_audit_btn")
+            ) {
+                Text("Auditar SE/LTs", maxLines = 1, softWrap = false)
+            }
+        }
+
+        Card(
+            modifier = Modifier
+                .fillMaxWidth()
+                .weight(1f),
+            shape = RoundedCornerShape(20.dp),
+            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+        ) {
+            Box(modifier = Modifier.fillMaxSize()) {
+                AndroidView(
+                    modifier = Modifier.fillMaxSize(),
+                    factory = { ctx ->
+                        WebView(ctx).apply {
+                            layoutParams = android.view.ViewGroup.LayoutParams(
+                                android.view.ViewGroup.LayoutParams.MATCH_PARENT,
+                                android.view.ViewGroup.LayoutParams.MATCH_PARENT
+                            )
+                            setLayerType(android.view.View.LAYER_TYPE_HARDWARE, null)
+                            settings.javaScriptEnabled = true
+                            settings.domStorageEnabled = true
+                            settings.useWideViewPort = true
+                            settings.loadWithOverviewMode = true
+                            settings.mixedContentMode = android.webkit.WebSettings.MIXED_CONTENT_NEVER_ALLOW
+                            settings.allowFileAccess = false
+                            settings.allowContentAccess = false
+                            webChromeClient = WebChromeClient()
+                            webViewClient = object : WebViewClient() {
+                                override fun onPageStarted(view: WebView?, url: String?, favicon: Bitmap?) {
+                                    isLoading = true
+                                    hasError = false
+                                }
+
+                                override fun onPageFinished(view: WebView?, url: String?) {
+                                    isLoading = false
+                                }
+
+                                override fun onReceivedError(
+                                    view: WebView?,
+                                    request: WebResourceRequest?,
+                                    error: WebResourceError?
+                                ) {
+                                    if (request?.isForMainFrame == true) {
+                                        isLoading = false
+                                        hasError = true
+                                    }
+                                }
+                            }
+                            tag = "$targetUrl|$reloadNonce"
+                            loadUrl(targetUrl)
+                        }
+                    },
+                    update = { webView ->
+                        val expectedTag = "$targetUrl|$reloadNonce"
+                        if (webView.tag != expectedTag) {
+                            webView.tag = expectedTag
+                            webView.loadUrl(targetUrl)
+                        }
+                    }
+                )
+
+                if (isLoading && !hasError) {
+                    LinearProgressIndicator(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .align(Alignment.TopCenter)
+                    )
+                }
+
+                if (hasError) {
+                    Surface(
+                        modifier = Modifier.fillMaxSize(),
+                        color = MaterialTheme.colorScheme.surface
+                    ) {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .padding(24.dp),
+                            verticalArrangement = Arrangement.Center,
+                            horizontalAlignment = Alignment.CenterHorizontally
+                        ) {
+                            Icon(
+                                imageVector = Icons.Filled.CloudOff,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.size(44.dp)
+                            )
+                            Spacer(modifier = Modifier.height(12.dp))
+                            Text(
+                                text = "Não foi possível carregar o SIN Maps aqui",
+                                style = MaterialTheme.typography.titleMedium,
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
+                            Spacer(modifier = Modifier.height(6.dp))
+                            Text(
+                                text = "Alguns navegadores/redes restringem o ArcGIS embutido. Tente recarregar ou abra direto no navegador.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                            Spacer(modifier = Modifier.height(16.dp))
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Button(onClick = {
+                                    hasError = false
+                                    isLoading = true
+                                    reloadNonce++
+                                }) {
+                                    Icon(Icons.Filled.Refresh, contentDescription = null, modifier = Modifier.size(18.dp))
+                                    Spacer(modifier = Modifier.width(6.dp))
+                                    Text(stringResource(R.string.map_retry))
+                                }
+                                OutlinedButton(onClick = {
+                                    runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(targetUrl))) }
+                                }) {
+                                    Text("Navegador")
+                                }
                             }
                         }
                     }
